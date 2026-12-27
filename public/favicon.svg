@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="28" fill="#181715"/>
+  <rect x="10" y="10" width="108" height="108" rx="20" fill="none" stroke="#FAF8F4" stroke-opacity="0.16" stroke-width="2"/>
+  <text x="64" y="54" text-anchor="middle" font-family="'Inter', 'Noto Sans SC', sans-serif" font-weight="700" font-size="34" fill="#FAF8F4" letter-spacing="1">Ai</text>
+  <text x="64" y="96" text-anchor="middle" font-family="'Noto Serif SC', serif" font-weight="700" font-size="38" fill="#D46A4C">记</text>
+</svg>

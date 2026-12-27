@@ -1,0 +1,156 @@
+import React from 'react';
+import {
+  Clock,
+  CreditCard,
+  Heart,
+  PackagePlus,
+  ScanLine,
+  Snowflake,
+  Sprout,
+  Wallet,
+  X,
+} from 'lucide-react';
+
+export type QuickActionType =
+  | 'manual_goods'
+  | 'ocr_goods'
+  | 'new_sub'
+  | 'value_record'
+  | 'cooling'
+  | 'seed'
+  | 'time'
+  | 'mood';
+
+interface Props {
+  onSelect: (action: QuickActionType) => void;
+  onClose: () => void;
+}
+
+const ACTIONS: Array<{
+  id: QuickActionType;
+  title: string;
+  desc: string;
+  icon: React.ReactNode;
+}> = [
+  {
+    id: 'manual_goods',
+    title: '手动录入物品',
+    desc: '记录在用器物，自动核算陪伴天数与日均/次均成本',
+    icon: <PackagePlus size={20} />,
+  },
+  {
+    id: 'ocr_goods',
+    title: '订单截图识图添加',
+    desc: '端侧 OCR 批量提取电商订单商品名、实付价与日期',
+    icon: <ScanLine size={20} />,
+  },
+  {
+    id: 'new_sub',
+    title: '新增周期订阅 / 买断',
+    desc: '管理月付/年付会员、试用提醒及一次性永久买断软件',
+    icon: <CreditCard size={20} />,
+  },
+  {
+    id: 'value_record',
+    title: '价值记账 (归/需/否 · 核/睡/幸)',
+    desc: '不仅记录收支金额，更审视每一分钱的价值流向',
+    icon: <Wallet size={20} />,
+  },
+  {
+    id: 'cooling',
+    title: '购物冷静池',
+    desc: '先冻结冲动消费 3h / 24h / 72h，让头脑降降温',
+    icon: <Snowflake size={20} />,
+  },
+  {
+    id: 'seed',
+    title: '种草清单',
+    desc: '记住心动好物与链接，不急于立刻下单',
+    icon: <Sprout size={20} />,
+  },
+  {
+    id: 'time',
+    title: '时间切片记录',
+    desc: '回顾刚才这段时间属于「归·投资」「需·生存」还是「否·消耗」',
+    icon: <Clock size={20} />,
+  },
+  {
+    id: 'mood',
+    title: '情绪与瞬间感悟',
+    desc: '美好时刻「归入心底」，烦心琐事一键「粉碎封存」',
+    icon: <Heart size={20} />,
+  },
+];
+
+export const QuickAddCommandModal: React.FC<Props> = ({ onSelect, onClose }) => {
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-panel" style={{ maxWidth: 640 }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <div>
+            <h3>👋 嗨，此刻想要归纳什么？</h3>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              快捷键 Ctrl / ⌘ + K 可随时呼出此快速记录面板
+            </div>
+          </div>
+          <button className="icon-btn" onClick={onClose}>
+            <X size={16} />
+          </button>
+        </div>
+
+        <div
+          className="modal-body"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
+            gap: 10,
+          }}
+        >
+          {ACTIONS.map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              onClick={() => {
+                onSelect(a.id);
+                onClose();
+              }}
+              style={{
+                padding: '14px 16px',
+                borderRadius: 12,
+                border: '1px solid var(--border-subtle)',
+                background: 'var(--bg-subtle)',
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 12,
+                textAlign: 'left',
+                transition: 'transform 0.12s ease, background 0.12s ease',
+              }}
+            >
+              <div
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 10,
+                  background: 'var(--bg-surface)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                {a.icon}
+              </div>
+              <div>
+                <div style={{ fontWeight: 650, fontSize: 14 }}>{a.title}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+                  {a.desc}
+                </div>
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
