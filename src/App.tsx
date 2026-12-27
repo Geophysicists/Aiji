@@ -7,6 +7,7 @@ import {
   Bot,
   Calendar,
   Clock,
+  Cloud,
   CreditCard,
   Database,
   Frame,
@@ -31,6 +32,7 @@ import { SystemSettingsWorkbench, SystemSubTab } from './components/SystemSettin
 import { QuickActionType, QuickAddCommandModal } from './components/QuickAddCommandModal';
 import { OcrImportModal } from './components/OcrImportModal';
 import { GoodsEditorModal } from './components/GoodsEditorAndModals';
+import { AccountSyncModal } from './components/AccountSyncModal';
 
 type PrimarySection =
   | 'goods'
@@ -50,6 +52,10 @@ const WorkbenchShell: React.FC = () => {
     reminders,
     settings,
     toasts,
+    syncStatus,
+    dbEngine,
+    currentUser,
+    isAuthenticated,
     updateSettings,
     createBackupDownload,
   } = useWorkbench();
@@ -62,6 +68,7 @@ const WorkbenchShell: React.FC = () => {
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [showOcrModal, setShowOcrModal] = useState(false);
   const [showQuickGoodsEditor, setShowQuickGoodsEditor] = useState(false);
+  const [showAccountModal, setShowAccountModal] = useState(false);
   const [backupBannerDismissed, setBackupBannerDismissed] = useState(false);
 
   // Global Cmd/Ctrl + K shortcut
@@ -442,6 +449,35 @@ const WorkbenchShell: React.FC = () => {
 
           <div className="topbar-actions">
             <button
+              id="btn-account-sync"
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setShowAccountModal(true)}
+              title="多端数据库增量同步与私人账号管理"
+            >
+              <span
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: '50%',
+                  background:
+                    syncStatus === 'offline'
+                      ? 'var(--color-fou)'
+                      : syncStatus === 'syncing'
+                      ? 'var(--color-luck)'
+                      : 'var(--color-gui)',
+                }}
+              />
+              <Cloud size={14} />
+              <span>
+                {syncStatus === 'offline'
+                  ? '离线缓存'
+                  : `${(dbEngine || 'DB').toUpperCase()} · ${
+                      isAuthenticated && currentUser ? `@${currentUser.username}` : '云同步'
+                    }`}
+              </span>
+            </button>
+            <button
               type="button"
               className="btn btn-sm"
               onClick={() => setShowOcrModal(true)}
@@ -469,14 +505,16 @@ const WorkbenchShell: React.FC = () => {
         </header>
 
         <main className="workbench-body">
-          {/* Backup Reminder Banner */}
+          {/* Backup Reminder Banner (shown mainly when offline or beyond threshold) */}
           {needsBackupReminder && (
             <div className="backup-banner">
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13 }}>
                 <ShieldCheck size={17} color="var(--color-gui)" />
                 <span>
                   <strong>备份一下，数据更安心：</strong>
-                  当前记录保存在浏览器本地存储中，建议定期导出 `.aiji` 备份文件妥善留存。
+                  {syncStatus === 'offline'
+                    ? '当前处于浏览器离线缓存模式，建议定期导出 .aiji 备份文件。'
+                    : `数据已实时持久化在服务端 ${(dbEngine || 'SQL').toUpperCase()} 数据库，仍建议定期导出一份离线 .aiji 备份包留存。`}
                 </span>
               </div>
               <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
@@ -598,6 +636,10 @@ const WorkbenchShell: React.FC = () => {
           initialItem={null}
           onClose={() => setShowQuickGoodsEditor(false)}
         />
+      )}
+
+      {showAccountModal && (
+        <AccountSyncModal onClose={() => setShowAccountModal(false)} />
       )}
 
       {/* Toast Notifications */}

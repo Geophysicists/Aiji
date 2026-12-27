@@ -705,7 +705,13 @@ export const BUILTIN_ICON_GROUPS: IconCategoryGroup[] = [
 
 export function resolveIconUrl(iconRef?: string): string {
   if (!iconRef) return './icons/default.png';
-  if (iconRef.startsWith('data:') || iconRef.startsWith('http://') || iconRef.startsWith('https://') || iconRef.startsWith('./')) {
+  if (
+    iconRef.startsWith('data:') ||
+    iconRef.startsWith('http://') ||
+    iconRef.startsWith('https://') ||
+    iconRef.startsWith('./') ||
+    iconRef.startsWith('/uploads/')
+  ) {
     return iconRef;
   }
   if (iconRef.startsWith('iconify:')) {

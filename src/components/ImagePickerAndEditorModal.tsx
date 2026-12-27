@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { BUILTIN_ICON_GROUPS, resolveIconUrl } from '../data/iconCatalog';
+import { aijiApi } from '../services/apiClient';
 
 interface Props {
   initialIcon: string;
@@ -735,8 +736,19 @@ export const ImagePickerAndEditorModal: React.FC<Props> = ({
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() => {
-              onSelect(selectedRef);
+            onClick={async () => {
+              let finalRef = selectedRef;
+              if (selectedRef.startsWith('data:image/')) {
+                try {
+                  const uploaded = await aijiApi.uploadImageDataUrl(selectedRef);
+                  if (uploaded?.url) {
+                    finalRef = uploaded.url;
+                  }
+                } catch {
+                  // Offline fallback keeps data URL
+                }
+              }
+              onSelect(finalRef);
               onClose();
             }}
           >

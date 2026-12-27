@@ -1,0 +1,278 @@
+package models
+
+type MoneyItemEntry struct {
+	ID     string  `json:"id"`
+	Name   string  `json:"name"`
+	Amount float64 `json:"amount"`
+	Date   string  `json:"date"`
+	Note   string  `json:"note,omitempty"`
+}
+
+type GoodsItem struct {
+	ID                     int64            `json:"id"`
+	SyncID                 string           `json:"syncId,omitempty"`
+	Name                   string           `json:"name"`
+	Price                  float64          `json:"price"`
+	Currency               string           `json:"currency"`
+	ExchangeRateToCny      float64          `json:"exchangeRateToCny"`
+	PurchaseDate           string           `json:"purchaseDate"`
+	DailyAvgPrice          *float64         `json:"dailyAvgPrice"`
+	PaybackTargetDaily     *float64         `json:"paybackTargetDaily"`
+	ExpectedRetirementDate *string          `json:"expectedRetirementDate"`
+	RetirementDate         *string          `json:"retirementDate"`
+	ResalePrice            *float64         `json:"resalePrice"`
+	WarrantyDate           *string          `json:"warrantyDate"`
+	IconName               string           `json:"iconName"`
+	CategoryID             int64            `json:"categoryId"`
+	Tags                   []string         `json:"tags"`
+	Surcharges             []MoneyItemEntry `json:"surcharges"`
+	Incomes                []MoneyItemEntry `json:"incomes"`
+	UseCount               *int64           `json:"useCount"`
+	UseTotal               *int64           `json:"useTotal"`
+	Favorite               bool             `json:"favorite"`
+	Remarks                string           `json:"remarks"`
+	SortOrder              int64            `json:"sortOrder"`
+	DeleteDate             *string          `json:"deleteDate,omitempty"`
+	UpdatedAt              int64            `json:"updatedAt,omitempty"`
+}
+
+type GoodsUsageRecord struct {
+	ID         int64  `json:"id"`
+	SyncID     string `json:"syncId,omitempty"`
+	GoodsID    int64  `json:"goodsId"`
+	Delta      int64  `json:"delta"`
+	OccurredAt int64  `json:"occurredAt"`
+	CreatedAt  int64  `json:"createdAt"`
+	UndoneAt   *int64 `json:"undoneAt,omitempty"`
+	Archived   bool   `json:"archived"`
+	Note       string `json:"note,omitempty"`
+	UpdatedAt  int64  `json:"updatedAt,omitempty"`
+}
+
+type GoodsCategory struct {
+	ID        int64  `json:"id"`
+	SyncID    string `json:"syncId,omitempty"`
+	Title     string `json:"title"`
+	SortOrder int64  `json:"sortOrder"`
+	Status    int64  `json:"status"`
+	IconName  string `json:"iconName"`
+	UpdatedAt int64  `json:"updatedAt,omitempty"`
+}
+
+type SubscriptionItem struct {
+	ID                 int64   `json:"id"`
+	SyncID             string  `json:"syncId,omitempty"`
+	Name               string  `json:"name"`
+	IconName           string  `json:"iconName"`
+	BillingAmount      float64 `json:"billingAmount"`
+	Currency           string  `json:"currency"`
+	CycleUnit          string  `json:"cycleUnit"`
+	CycleCount         int64   `json:"cycleCount"`
+	StartDate          string  `json:"startDate"`
+	TrialEndDate       *string `json:"trialEndDate"`
+	NextBillingDate    *string `json:"nextBillingDate"`
+	AutoRenew          bool    `json:"autoRenew"`
+	Status             string  `json:"status"`
+	InitialTotal       float64 `json:"initialTotal"`
+	InitialTotalLocked bool    `json:"initialTotalLocked,omitempty"`
+	InitialTotalDate   *string `json:"initialTotalDate,omitempty"`
+	Category           string  `json:"category"`
+	Remarks            string  `json:"remarks"`
+	CreatedAt          int64   `json:"createdAt"`
+	UpdatedAt          int64   `json:"updatedAt"`
+	DeleteDate         *string `json:"deleteDate,omitempty"`
+}
+
+type SubscriptionCategory struct {
+	ID        int64  `json:"id"`
+	SyncID    string `json:"syncId,omitempty"`
+	Title     string `json:"title"`
+	SortOrder int64  `json:"sortOrder"`
+	Status    int64  `json:"status"`
+	UpdatedAt int64  `json:"updatedAt,omitempty"`
+}
+
+type SubscriptionPayment struct {
+	ID             int64   `json:"id"`
+	SyncID         string  `json:"syncId,omitempty"`
+	SubscriptionID int64   `json:"subscriptionId"`
+	BillingDate    string  `json:"billingDate"`
+	Amount         float64 `json:"amount"`
+	Currency       string  `json:"currency"`
+	Type           string  `json:"type"`
+	PaymentStatus  string  `json:"paymentStatus"`
+	Source         string  `json:"source"`
+	OccurrenceKey  string  `json:"occurrenceKey,omitempty"`
+	Remarks        string  `json:"remarks"`
+	CreatedAt      int64   `json:"createdAt"`
+	UpdatedAt      int64   `json:"updatedAt,omitempty"`
+}
+
+type SubscriptionPriceHistory struct {
+	ID             int64   `json:"id"`
+	SyncID         string  `json:"syncId,omitempty"`
+	SubscriptionID int64   `json:"subscriptionId"`
+	Amount         float64 `json:"amount"`
+	Currency       string  `json:"currency"`
+	EffectiveDate  string  `json:"effectiveDate"`
+	Remarks        string  `json:"remarks"`
+	CreatedAt      int64   `json:"createdAt"`
+	UpdatedAt      int64   `json:"updatedAt,omitempty"`
+}
+
+type ReminderRule struct {
+	ID              int64  `json:"id"`
+	SyncID          string `json:"syncId,omitempty"`
+	SourceType      string `json:"sourceType"`
+	SourceID        int64  `json:"sourceId"`
+	EventType       string `json:"eventType"`
+	Enabled         bool   `json:"enabled"`
+	DaysBefore      int64  `json:"daysBefore"`
+	ReminderTime    string `json:"reminderTime"`
+	LastScheduledAt *int64 `json:"lastScheduledAt,omitempty"`
+	CreatedAt       int64  `json:"createdAt"`
+	UpdatedAt       int64  `json:"updatedAt"`
+}
+
+type ValueRecord struct {
+	ID        int64    `json:"id"`
+	SyncID    string   `json:"syncId,omitempty"`
+	BillType  string   `json:"billType"`
+	Amount    float64  `json:"amount"`
+	Type      string   `json:"type"`
+	Category  string   `json:"category"`
+	Tags      []string `json:"tags"`
+	Note      string   `json:"note"`
+	ImagePath string   `json:"imagePath,omitempty"`
+	CreatedAt int64    `json:"createdAt"`
+	UpdatedAt int64    `json:"updatedAt,omitempty"`
+}
+
+type MoodLog struct {
+	ID         int64  `json:"id"`
+	SyncID     string `json:"syncId,omitempty"`
+	Emoji      string `json:"emoji"`
+	Content    string `json:"content"`
+	CreatedAt  int64  `json:"createdAt"`
+	Type       string `json:"type"`
+	IsShredded bool   `json:"isShredded"`
+	UpdatedAt  int64  `json:"updatedAt,omitempty"`
+}
+
+type TimeSlice struct {
+	ID              int64    `json:"id"`
+	SyncID          string   `json:"syncId,omitempty"`
+	DurationMinutes int64    `json:"durationMinutes"`
+	CreatedAt       int64    `json:"createdAt"`
+	CategoryType    string   `json:"categoryType"`
+	Tags            []string `json:"tags"`
+	Note            string   `json:"note"`
+	UpdatedAt       int64    `json:"updatedAt,omitempty"`
+}
+
+type SeedCoolingItem struct {
+	ID            int64    `json:"id"`
+	SyncID        string   `json:"syncId,omitempty"`
+	Title         string   `json:"title"`
+	Price         float64  `json:"price"`
+	ImagePath     string   `json:"imagePath,omitempty"`
+	ItemURL       string   `json:"itemUrl,omitempty"`
+	Channel       string   `json:"channel,omitempty"`
+	ReasonTags    []string `json:"reasonTags"`
+	CreatedAt     int64    `json:"createdAt"`
+	Status        string   `json:"status"`
+	CoolingAt     *int64   `json:"coolingAt"`
+	DurationHours *float64 `json:"durationHours"`
+	TriggerReason string   `json:"triggerReason,omitempty"`
+	FinalizedAt   *int64   `json:"finalizedAt"`
+	SyncedGoodsID *int64   `json:"syncedGoodsId"`
+	Note          string   `json:"note"`
+	UpdatedAt     int64    `json:"updatedAt,omitempty"`
+}
+
+type BackupSnapshotRecord struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	CreatedAt int64  `json:"createdAt"`
+	ItemCount int64  `json:"itemCount"`
+	SizeBytes int64  `json:"sizeBytes"`
+	SyncCode  string `json:"syncCode"`
+}
+
+type PersistedBundle struct {
+	Version                  int                       `json:"version"`
+	AppName                  string                    `json:"appName"`
+	ExportedAt               int64                     `json:"exportedAt"`
+	Settings                 map[string]any            `json:"settings"`
+	ExchangeRates            map[string]float64        `json:"exchangeRates"`
+	Goods                    []GoodsItem               `json:"goods"`
+	GoodsUsage               []GoodsUsageRecord        `json:"goodsUsage"`
+	GoodsCategories          []GoodsCategory           `json:"goodsCategories"`
+	Subscriptions            []SubscriptionItem        `json:"subscriptions"`
+	SubscriptionCategories   []SubscriptionCategory    `json:"subscriptionCategories"`
+	SubscriptionPayments     []SubscriptionPayment     `json:"subscriptionPayments"`
+	SubscriptionPriceHistory []SubscriptionPriceHistory `json:"subscriptionPriceHistory"`
+	Reminders                []ReminderRule            `json:"reminders"`
+	ValueRecords             []ValueRecord             `json:"valueRecords"`
+	MoodLogs                 []MoodLog                 `json:"moodLogs"`
+	TimeSlices               []TimeSlice               `json:"timeSlices"`
+	SeedItems                []SeedCoolingItem         `json:"seedItems"`
+	WallLayouts              map[string]any            `json:"wallLayouts"`
+	BackupSnapshots          []BackupSnapshotRecord    `json:"backupSnapshots"`
+	ServerTime               int64                     `json:"serverTime,omitempty"`
+	Engine                   string                    `json:"engine,omitempty"`
+}
+
+type DeletedRecord struct {
+	Table string `json:"table"`
+	ID    int64  `json:"id"`
+}
+
+type SyncPushRequest struct {
+	ClientID                 string                     `json:"clientId,omitempty"`
+	Settings                 map[string]any             `json:"settings,omitempty"`
+	ExchangeRates            map[string]float64         `json:"exchangeRates,omitempty"`
+	WallLayouts              map[string]any             `json:"wallLayouts,omitempty"`
+	Goods                    []GoodsItem                `json:"goods,omitempty"`
+	GoodsUsage               []GoodsUsageRecord         `json:"goodsUsage,omitempty"`
+	GoodsCategories          []GoodsCategory            `json:"goodsCategories,omitempty"`
+	Subscriptions            []SubscriptionItem         `json:"subscriptions,omitempty"`
+	SubscriptionCategories   []SubscriptionCategory     `json:"subscriptionCategories,omitempty"`
+	SubscriptionPayments     []SubscriptionPayment      `json:"subscriptionPayments,omitempty"`
+	SubscriptionPriceHistory []SubscriptionPriceHistory `json:"subscriptionPriceHistory,omitempty"`
+	Reminders                []ReminderRule             `json:"reminders,omitempty"`
+	ValueRecords             []ValueRecord              `json:"valueRecords,omitempty"`
+	MoodLogs                 []MoodLog                  `json:"moodLogs,omitempty"`
+	TimeSlices               []TimeSlice                `json:"timeSlices,omitempty"`
+	SeedItems                []SeedCoolingItem          `json:"seedItems,omitempty"`
+	Deletions                []DeletedRecord            `json:"deletions,omitempty"`
+}
+
+type SyncPullResponse struct {
+	ServerTime               int64                      `json:"serverTime"`
+	Since                    int64                      `json:"since"`
+	Settings                 map[string]any             `json:"settings,omitempty"`
+	ExchangeRates            map[string]float64         `json:"exchangeRates,omitempty"`
+	WallLayouts              map[string]any             `json:"wallLayouts,omitempty"`
+	Goods                    []GoodsItem                `json:"goods,omitempty"`
+	GoodsUsage               []GoodsUsageRecord         `json:"goodsUsage,omitempty"`
+	GoodsCategories          []GoodsCategory            `json:"goodsCategories,omitempty"`
+	Subscriptions            []SubscriptionItem         `json:"subscriptions,omitempty"`
+	SubscriptionCategories   []SubscriptionCategory     `json:"subscriptionCategories,omitempty"`
+	SubscriptionPayments     []SubscriptionPayment      `json:"subscriptionPayments,omitempty"`
+	SubscriptionPriceHistory []SubscriptionPriceHistory `json:"subscriptionPriceHistory,omitempty"`
+	Reminders                []ReminderRule             `json:"reminders,omitempty"`
+	ValueRecords             []ValueRecord              `json:"valueRecords,omitempty"`
+	MoodLogs                 []MoodLog                  `json:"moodLogs,omitempty"`
+	TimeSlices               []TimeSlice                `json:"timeSlices,omitempty"`
+	SeedItems                []SeedCoolingItem          `json:"seedItems,omitempty"`
+	Deletions                []DeletedRecord            `json:"deletions,omitempty"`
+}
+
+type UserAccount struct {
+	ID        string `json:"id"`
+	Username  string `json:"username"`
+	Nickname  string `json:"nickname"`
+	WxOpenID  string `json:"wxOpenId,omitempty"`
+	CreatedAt int64  `json:"createdAt"`
+}
