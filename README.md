@@ -1,1 +1,93 @@
-# Aiji
+# Ai 记 (Aiji)
+
+> **物有所归，时有所记。**  
+> 基于 **Go + SQLite / PostgreSQL 双引擎 + 多端增量同步 REST API + React 18** 构建的自托管全栈个人资产日均摊销、多币种订阅日历、价值账本、购物冷静池、置物墙展览与 AI 深度复盘工作台。
+
+---
+
+## 🏗️ 全栈系统架构（v2.0 多端同步版）
+
+- **单二进制极简自托管 (`Go` + `go:embed`)**：生产环境下，前端 React 静态资源与 606 枚内置插画图标直接编译进单个 `CGO_ENABLED=0` 纯静态 Go 可执行文件（约 21MB），空闲内存占用仅 **~18MB**。
+- **SQLite / PostgreSQL 双数据库引擎**：
+  - **SQLite (WAL 模式，默认)**：开箱即用，单文件零外部依赖，适合个人/家庭 NAS、1Panel 与轻量云服务器。
+  - **PostgreSQL 引擎 (`pgx`)**：配置 `DB_DRIVER=postgres` 与 `DATABASE_URL` 即可无缝切换至高并发 PostgreSQL 实例，支撑微信小程序与手机 APP 多用户在线运营。
+- **多端增量同步协议 (`Delta Sync` · Web / 微信小程序 / 手机 APP)**：
+  - 15 张核心业务表全部内置 `(user_id, id)` 复合隔离主键、`sync_id` UUID、`updated_at` 毫秒级游标、`deleted_at` 软删除墓碑与 `version` 乐观版本号，彻底告别传统整包覆盖恢复导致的双端数据冲突。
+- **媒体与业务数据解耦**：抠图与上传图片经 `SHA-256` 哈希去重存储于 `/data/uploads`，数据库与同步载荷仅传输轻量 URL。
+
+---
+
+## ✨ 核心业务模块
+
+1. **物品资产库与摊销引擎**：净成本/二手折旧/退役核算、目标日均回本进度、自定义日均、目标到期日、附加费与收益项、使用次数与限次卡打卡（支持补录、改时间、**撤销留痕**与删除）、12 币种锁定汇率与实时汇率同步、5 种浏览视图。
+2. **独立置物墙展览馆**：自由拖拽位置、无级缩放与旋转、置于顶层、6 种展墙背景、一键导出纯净高清海报 PNG。
+3. **周期订阅、永久买断与订阅日历**：分币种独立统计、历史初始累计估算与锁定校准、逐笔账单核对与退款、涨价历史及月度续费日历。
+4. **生活流工作台**：双四象限价值账本（支出 `归/需/否/待` · 收入 `核/睡/幸/待`）、种草清单与购物冷静池（电商链接提取、实时倒计时、提前下单冲动拦截、拔草省钱统计、一键同步物品库）、时间切片与投资率、情绪树洞（`归入心底` vs `粉碎烦恼` 高斯模糊遮罩）。
+5. **视觉与 AI 深度复盘工作坊**：606 枚内置插画 + App Store / Iconify 图标搜索 + 本地裁剪滤镜与端侧 Canvas 智能抠图、Tesseract.js 订单截图批量 OCR 识图入库、分享卡片与分类收藏长小票、11 项 AI 消费灵魂画像实验室、12 个月净值与分类环形报表、8 类数据源脱敏 JSON 预览 AI 对话复盘。
+6. **数据安全与多用户空间**：支持默认自托管公共空间与 JWT 独立账号注册登录（含微信小程序 `code2Session` 登录接口），支持导出/导入 `.aiji` 与兼容 `.guifou` 的 ZIP 备份包及云端同步码恢复。
+
+---
+
+## 🐳 Docker / 1Panel 一键自托管部署
+
+### 方式一：Docker Compose 启动（推荐）
+
+```bash
+git clone https://github.com/Geophysicists/Aiji.git
+cd Aiji
+docker compose up -d --build
+```
+
+默认监听 `8090` 端口，数据与上传图片持久化在 `./data` 目录。在 1Panel / OpenResty / Nginx 中将域名反向代理至 `http://127.0.0.1:8090` 即可。
+
+### 环境变量说明
+
+| 变量名 | 默认值 | 说明 |
+| :--- | :--- | :--- |
+| `PORT` | `8090` | HTTP 服务监听端口 |
+| `DATA_DIR` | `/data` | 本地持久化目录（存放 SQLite 文件、JWT 密钥与 `uploads/` 图片） |
+| `DB_DRIVER` | `sqlite` | 数据库驱动：`sqlite` 或 `postgres` |
+| `DATABASE_URL` | `/data/aiji.db` | SQLite 文件路径，或 PostgreSQL 连接串 `postgres://user:pass@host:5432/aiji?sslmode=disable` |
+| `JWT_SECRET` | 自动生成并持久化 | 自定义 JWT 签名密钥 |
+| `REQUIRE_AUTH` | `false` | 设为 `true` 时强制要求登录后才可读写 API |
+| `WX_APPID` / `WX_SECRET` | 空 | 可选：配置后启用微信小程序 `POST /api/v1/auth/wechat` 一键登录 |
+
+---
+
+## 📱 多端增量同步 REST API 概览（Web / 微信小程序 / APP）
+
+| 方法与路径 | 说明 |
+| :--- | :--- |
+| `GET /api/v1/health` | 服务健康状态、当前数据库引擎（`sqlite`/`postgres`）与服务端毫秒时间戳 |
+| `POST /api/v1/auth/register` | 注册独立账号（返回 30 天有效期 JWT Bearer Token） |
+| `POST /api/v1/auth/login` | 账号密码登录 |
+| `POST /api/v1/auth/wechat` | 微信小程序 `wx.login()` `code` 换取 OpenID 并签发 JWT |
+| `GET /api/v1/bootstrap` | 拉取当前账号全量初始化快照 |
+| `GET /api/v1/sync/pull?since=<ms>` | **增量拉取**：返回 `updated_at > since` 的变更记录与 `deletions` 软删除墓碑列表 |
+| `POST /api/v1/sync/push` | **增量推送**：单事务原子 Upsert 任意变更表记录及删除墓碑 |
+| `PUT /api/v1/bundle` | 全量快照覆盖恢复（用于 `.aiji` / `.guifou` 备份导入） |
+| `POST /api/v1/media/upload` | 图片上传（支持 `multipart/form-data` 与 Base64 `dataUrl`，按 SHA-256 自动去重） |
+| `POST /api/v1/sync-codes` & `GET /api/v1/sync-codes/{code}` | 跨设备云端同步码创建与拉取 |
+| `GET /api/v1/reminders/due` | 查询当前处于提醒窗口期内的质保到期、续费与试用结束事项 |
+
+---
+
+## 💻 本地源码开发与编译
+
+```bash
+# 1. 构建前端静态资源到 ./dist
+npm install
+npm run build
+
+# 2. 编译内嵌前端的单文件 Go 服务端
+CGO_ENABLED=0 go build -ldflags="-s -w" -o aiji-server .
+
+# 3. 启动全栈服务 (http://localhost:8090)
+./aiji-server
+```
+
+---
+
+## 📄 开源许可
+
+本项目遵循仓库根目录下的 [LICENSE](./LICENSE) 协议开源。逆向功能拆解文档详见 [docs/APK_TEARDOWN.md](./docs/APK_TEARDOWN.md)。

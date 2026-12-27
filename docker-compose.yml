@@ -1,0 +1,20 @@
+services:
+  aiji:
+    build: .
+    image: ghcr.io/geophysicists/aiji:latest
+    container_name: aiji-server
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    environment:
+      - TZ=Asia/Shanghai
+      - PORT=8090
+      - DATA_DIR=/data
+      # 默认使用嵌入式 SQLite (WAL 模式)；若需切换 PostgreSQL，改为 DB_DRIVER=postgres 并配置 DATABASE_URL
+      - DB_DRIVER=${DB_DRIVER:-sqlite}
+      - DATABASE_URL=${DATABASE_URL:-/data/aiji.db}
+      # 可选：微信小程序一键登录配置
+      - WX_APPID=${WX_APPID:-}
+      - WX_SECRET=${WX_SECRET:-}
+    volumes:
+      - ./data:/data
