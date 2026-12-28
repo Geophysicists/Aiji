@@ -166,7 +166,7 @@ export interface MoodLog {
   emoji: string;
   content: string;
   createdAt: number;
-  type: 'keep' | 'shred'; // keep: 归入心底, shred: 粉碎烦恼
+  type: 'keep' | 'shred'; // keep: 珍藏心底, shred: 粉碎封存
   isShredded: boolean;
 }
 
@@ -174,7 +174,7 @@ export interface TimeSlice {
   id: number;
   durationMinutes: number;
   createdAt: number;
-  categoryType: 'gui' | 'xu' | 'fou'; // 归:投资/成长, 需:生存/休息, 否:虚度/消耗
+  categoryType: 'gui' | 'xu' | 'fou'; // 值:投资/成长, 需:生存/恢复, 耗:虚度/消耗
   tags: string[];
   note: string;
 }

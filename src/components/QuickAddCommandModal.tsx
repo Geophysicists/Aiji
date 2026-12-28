@@ -52,32 +52,32 @@ const ACTIONS: Array<{
   },
   {
     id: 'value_record',
-    title: '价值记账 (归/需/否 · 核/睡/幸)',
-    desc: '不仅记录收支金额，更审视每一分钱的价值流向',
+    title: '价值记账 (值/需/耗 · 主/复/偶)',
+    desc: '不仅记录收支金额，更审视每一笔支出的真实价值属性',
     icon: <Wallet size={20} />,
   },
   {
     id: 'cooling',
     title: '购物冷静池',
-    desc: '先冻结冲动消费 3h / 24h / 72h，让头脑降降温',
+    desc: '先冻结冲动消费 3h / 24h / 72h，让头脑恢复理性',
     icon: <Snowflake size={20} />,
   },
   {
     id: 'seed',
     title: '种草清单',
-    desc: '记住心动好物与链接，不急于立刻下单',
+    desc: '收藏心动好物与渠道链接，从容评估真实需求',
     icon: <Sprout size={20} />,
   },
   {
     id: 'time',
     title: '时间切片记录',
-    desc: '回顾刚才这段时间属于「归·投资」「需·生存」还是「否·消耗」',
+    desc: '记录专注或休闲时段属于「值·投资」「需·恢复」还是「耗·虚度」',
     icon: <Clock size={20} />,
   },
   {
     id: 'mood',
     title: '情绪与瞬间感悟',
-    desc: '美好时刻「归入心底」，烦心琐事一键「粉碎封存」',
+    desc: '美好时刻「珍藏心底」，烦闷琐事一键「粉碎封存」',
     icon: <Heart size={20} />,
   },
 ];
@@ -88,8 +88,8 @@ export const QuickAddCommandModal: React.FC<Props> = ({ onSelect, onClose }) => 
       <div className="modal-panel" style={{ maxWidth: 640 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
-            <h3>👋 嗨，此刻想要归纳什么？</h3>
-            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            <h3>✨ Ai 记 · 快速新建记录</h3>
+            <div className="desktop-only" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
               快捷键 Ctrl / ⌘ + K 可随时呼出此快速记录面板
             </div>
           </div>

@@ -50,11 +50,11 @@ const ACCENT_THEMES: Array<{ id: AccentThemeId; label: string; swatch: string }>
 const MISSIONS = [
   { id: 'first_goods', title: '记录第一件在用物品', desc: '开启长期主义器物陪伴之旅', pts: 50 },
   { id: 'first_sub', title: '梳理第一项周期订阅或买断软件', desc: '看清每一笔持续发生的数字支出', pts: 50 },
-  { id: 'first_value', title: '记一笔归 / 需 / 否价值账本', desc: '审视消费是否真正服务于生活', pts: 30 },
+  { id: 'first_value', title: '记一笔值 / 需 / 耗价值账本', desc: '审视消费是否真正服务于生活', pts: 30 },
   { id: 'first_cooling', title: '把一件冲动想买的商品放入冷静池', desc: '给钱包留出 24 小时理性缓冲期', pts: 40 },
   { id: 'first_time', title: '记录一段滋养成长的时间切片', desc: '看见时间的复利投向', pts: 20 },
-  { id: 'first_mood', title: '记录或粉碎一段当下情绪', desc: '珍藏美好感悟，翻篇无谓烦恼', pts: 20 },
-  { id: 'first_backup', title: '创建并下载一份本地数据备份', desc: '养成妥善保管离线副本的习惯', pts: 70 },
+  { id: 'first_mood', title: '记录或封存一段当下情绪', desc: '珍藏美好感悟，翻篇无谓烦恼', pts: 20 },
+  { id: 'first_backup', title: '创建并下载一份本地 .aiji 备份', desc: '养成妥善保管离线副本的习惯', pts: 70 },
   { id: 'daily_checkin', title: '今日理性生活复盘签到', desc: '花三分钟回顾物、钱与时间', pts: 20 },
 ];
 
@@ -128,7 +128,7 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       <div className="filter-toolbar" style={{ marginBottom: 0 }}>
-        <div className="segmented-bar" style={{ flexWrap: 'wrap' }}>
+        <div className="segmented-bar">
           <button
             type="button"
             className={`segmented-tab ${tab === 'preferences' ? 'active' : ''}`}
@@ -169,14 +169,14 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
             className={`segmented-tab ${tab === 'guide' ? 'active' : ''}`}
             onClick={() => setTab('guide')}
           >
-            <BookOpen size={14} /> 完整使用指南
+            <BookOpen size={14} /> 官方使用手册
           </button>
         </div>
       </div>
 
       {/* 1. THEME, DISPLAY & ACCOUNTING PREFERENCES */}
       {tab === 'preferences' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 18 }}>
+        <div className="split-2col">
           <div className="surface-card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <h3 style={{ margin: 0, fontSize: 16 }}>主题配色与首页显示偏好</h3>
 
@@ -350,10 +350,10 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
                 value={settings.aiApiEndpoint}
                 onChange={(e) => updateSettings({ aiApiEndpoint: e.target.value })}
               />
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <input
                   className="input-field"
-                  style={{ flex: 1 }}
+                  style={{ flex: '1 1 160px', minWidth: 0 }}
                   placeholder="Model，如 gpt-4o-mini / deepseek-chat"
                   value={settings.aiModelName}
                   onChange={(e) => updateSettings({ aiModelName: e.target.value })}
@@ -361,7 +361,7 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
                 <input
                   type="password"
                   className="input-field"
-                  style={{ flex: 1 }}
+                  style={{ flex: '1 1 160px', minWidth: 0 }}
                   placeholder="API Key (本地存储)"
                   value={settings.aiApiKey}
                   onChange={(e) => updateSettings({ aiApiKey: e.target.value })}
@@ -374,11 +374,11 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
 
       {/* 2. CATEGORIES & MULTI-CURRENCY EXCHANGE RATES */}
       {tab === 'categories_currency' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.15fr', gap: 18 }}>
+        <div className="split-2col">
           <div className="surface-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <h3 style={{ margin: 0, fontSize: 16 }}>物品分类管理（支持排序与自定义图标）</h3>
 
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <button
                 type="button"
                 className="goods-thumb"
@@ -390,7 +390,7 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
               </button>
               <input
                 className="input-field"
-                style={{ flex: 1 }}
+                style={{ flex: '1 1 160px', minWidth: 0 }}
                 value={newCatTitle}
                 onChange={(e) => setNewCatTitle(e.target.value)}
                 placeholder="输入新分类名称，如：摄影器材、露营..."
@@ -420,9 +420,10 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
+                    gap: 8,
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
                     <img
                       src={resolveIconUrl(c.iconName)}
                       alt={c.title}
@@ -480,7 +481,7 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
           </div>
 
           <div className="surface-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <h3 style={{ margin: 0, fontSize: 16 }}>
                 <Coins size={16} style={{ verticalAlign: 'middle', marginRight: 6 }} />
                 基础货币与多币种参考汇率表
@@ -517,7 +518,7 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(195px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(185px, 1fr))',
                 gap: 8,
               }}
             >
@@ -615,7 +616,7 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
                     }}
                   >
                     <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                         <span
                           className={`badge ${
                             r.sourceType === 'goods' ? 'badge-luck' : 'badge-core'
@@ -634,7 +635,7 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <select
                         className="select-field"
                         style={{ padding: '4px 8px', fontSize: 12 }}
@@ -684,13 +685,13 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
         </div>
       )}
 
-      {/* 4. DATA BACKUP & RESTORE (.aiji / .guifou / Sync Code) */}
+      {/* 4. DATA BACKUP & RESTORE (.aiji / .json / Sync Code) */}
       {tab === 'backup' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 18 }}>
+        <div className="split-2col">
           <div className="surface-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <h3 style={{ margin: 0, fontSize: 16 }}>创建备份与跨设备导出</h3>
+            <h3 style={{ margin: 0, fontSize: 16 }}>创建离线备份与跨设备同步码</h3>
             <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
-              备份保存当前时刻的完整数据副本（含物品、使用历史、订阅、账单、价值账本、冷静池、时间与心情记录及墙面布置）。恢复是覆盖操作而非自动合并，恢复前请先备份当前数据。
+              备份将打包当前时刻的完整工作台快照（含物品、使用历史、订阅、账单、价值账本、冷静池、时间与情绪记录及置物墙布置），同时自动在服务端生成跨设备云端同步码。
             </p>
 
             <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }} className="tabular">
@@ -711,9 +712,9 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
               <button
                 type="button"
                 className="btn"
-                onClick={() => createBackupDownload('guifou')}
+                onClick={() => createBackupDownload('json')}
               >
-                <Download size={14} /> 导出兼容 .guifou 备份包
+                <Download size={14} /> 导出 .json 明文快照
               </button>
             </div>
 
@@ -736,25 +737,22 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
             {backupSnapshots.length > 0 && (
               <div>
                 <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>
-                  本机近期备份与同步码记录
+                  近期备份与云端同步码记录
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {backupSnapshots.map((s) => (
                     <div
                       key={s.id}
+                      className="timeline-row tabular"
                       style={{
                         padding: '8px 10px',
                         borderRadius: 8,
                         background: 'var(--bg-subtle)',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
                         fontSize: 12,
                       }}
-                      className="tabular"
                     >
-                      <div>
-                        <div style={{ fontWeight: 600 }}>{s.name}</div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, wordBreak: 'break-all' }}>{s.name}</div>
                         <div style={{ color: 'var(--text-muted)' }}>
                           同步码：{s.syncCode} · {s.itemCount} 条记录
                         </div>
@@ -789,13 +787,13 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
             >
               <div style={{ fontWeight: 600, marginBottom: 6 }}>从本地备份文件恢复</div>
               <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 10 }}>
-                支持选择 `.aiji`、`.guifou`、`.zip` 或 `.json` 备份文件覆盖恢复。
+                支持选择 `.aiji`、`.zip` 或 `.json` 备份文件覆盖恢复并同步至服务端数据库。
               </div>
               <label className="btn btn-primary" style={{ cursor: 'pointer' }}>
-                <Upload size={14} /> 选择本地文件导入
+                <Upload size={14} /> 选择本地备份导入
                 <input
                   type="file"
-                  accept=".aiji,.guifou,.zip,.json"
+                  accept=".aiji,.zip,.json"
                   style={{ display: 'none' }}
                   onChange={(e) => {
                     const f = e.target.files?.[0];
@@ -813,11 +811,11 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
             </div>
 
             <div className="form-field">
-              <label className="form-label">输入同步码或 JSON 同步口令恢复</label>
-              <div style={{ display: 'flex', gap: 8 }}>
+              <label className="form-label">输入云端同步码或 JSON 口令恢复</label>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <input
                   className="input-field"
-                  style={{ flex: 1 }}
+                  style={{ flex: '1 1 180px', minWidth: 0 }}
                   value={syncCodeInput}
                   onChange={(e) => setSyncCodeInput(e.target.value)}
                   placeholder="例如：AIJI-20261227-XXXXXX"
@@ -879,13 +877,13 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
               <span className="stat-sub">完成日常记录、冷静拔草与数据备份即可累积奖励</span>
             </div>
             <div className="stat-card">
-              <span className="stat-label">Ai 记 (Aiji) 开源工作台权益状态</span>
-              <span className="stat-value" style={{ color: 'var(--color-gui)', fontSize: 20 }}>
-                <Sparkles size={18} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-                全功能永久解锁版
+              <span className="stat-label">Ai 记 (Aiji) 自托管工作台状态</span>
+              <span className="stat-value" style={{ color: 'var(--color-gui)', fontSize: 19 }}>
+                <Sparkles size={17} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+                开源自托管全功能版
               </span>
               <span className="stat-sub">
-                端侧 OCR 识图、智能抠图、11 项灵魂画像、无限备份与长小票分享已全部免费开放
+                端侧 OCR 识图、智能抠图、11 项量化洞察、多端云同步与长小票分享全部免费开放
               </span>
             </div>
           </div>
@@ -895,7 +893,7 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
                 gap: 12,
               }}
             >
@@ -904,15 +902,12 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
                 return (
                   <div
                     key={m.id}
+                    className="timeline-row"
                     style={{
                       padding: 14,
                       borderRadius: 12,
                       border: '1px solid var(--border-subtle)',
                       background: done ? 'var(--bg-subtle)' : 'var(--bg-surface)',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: 12,
                     }}
                   >
                     <div>
@@ -946,9 +941,9 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
         </div>
       )}
 
-      {/* 6. COMPLETE SEARCHABLE USER GUIDE (27 Chapters) */}
+      {/* 6. COMPLETE SEARCHABLE USER GUIDE */}
       {tab === 'guide' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '280px minmax(0, 1fr)', gap: 18 }}>
+        <div className="split-guide-layout">
           <div className="surface-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div className="search-input-wrap">
               <Search size={14} />
@@ -957,10 +952,13 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
                 style={{ width: '100%', minWidth: 0 }}
                 value={guideQuery}
                 onChange={(e) => setGuideQuery(e.target.value)}
-                placeholder="搜索指南，如：日均价、小票、备份..."
+                placeholder="搜索手册，如：日均价、小票、同步..."
               />
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 500, overflowY: 'auto' }}>
+            <div
+              className="guide-chapter-list"
+              style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 500, overflowY: 'auto' }}
+            >
               {filteredChapters.map((ch) => (
                 <button
                   key={ch.id}
@@ -974,7 +972,7 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
             </div>
           </div>
 
-          <div className="surface-card" style={{ maxHeight: 570, overflowY: 'auto' }}>
+          <div className="surface-card guide-article-card" style={{ maxHeight: 570, overflowY: 'auto' }}>
             {currentChapter ? (
               <article style={{ lineHeight: 1.75 }}>
                 <h3 className="serif" style={{ marginTop: 0, fontSize: 21 }}>

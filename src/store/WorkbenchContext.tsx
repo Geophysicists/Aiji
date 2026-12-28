@@ -173,7 +173,7 @@ interface WorkbenchContextValue {
 
   // Missions & Backup/Restore
   claimMission: (missionId: string, pointsReward: number, label: string) => void;
-  createBackupDownload: (format?: 'aiji' | 'guifou') => Promise<string>;
+  createBackupDownload: (format?: 'aiji' | 'json') => Promise<string>;
   importBackupFile: (file: File) => Promise<void>;
   importFromSyncCode: (syncCode: string) => Promise<void>;
   resetToDemoData: () => void;
@@ -1137,7 +1137,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       moodLogs: [item],
       settings: nextSettings !== bundle.settings ? nextSettings : undefined,
     });
-    notify(mood.isShredded ? '烦恼已粉碎封存，向前看 🍃' : '此刻感悟已归入心底 ❤️');
+    notify(mood.isShredded ? '烦恼已粉碎封存，向前看 🍃' : '此刻感悟已珍藏心底 ❤️');
   };
 
   const shredMoodLog = (id: number) => {
@@ -1424,7 +1424,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     notify(`${label} 完成，+${pointsReward} 积分！`);
   };
 
-  const createBackupDownload = async (format: 'aiji' | 'guifou' = 'aiji'): Promise<string> => {
+  const createBackupDownload = async (format: 'aiji' | 'json' = 'aiji'): Promise<string> => {
     const nowTs = Date.now();
     const totalCount =
       activeGoods.length +
@@ -1447,26 +1447,31 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
 
     const jsonStr = JSON.stringify(payload, null, 2);
-    const zip = new JSZip();
-    zip.file('aiji_backup.json', jsonStr);
-    zip.file(
-      'manifest.json',
-      JSON.stringify(
-        {
-          app: 'Ai 记 (Aiji)',
-          compatibleWith: ['aiji', 'guifou'],
-          version: 2,
-          exportedAt: new Date(nowTs).toISOString(),
-          totalRecords: totalCount,
-        },
-        null,
-        2
-      )
-    );
-
-    const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
     const dateTag = todayISO().replace(/-/g, '');
     const fileName = `aiji_backup_${dateTag}_${String(nowTs).slice(-4)}.${format}`;
+
+    let blob: Blob;
+    if (format === 'json') {
+      blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+    } else {
+      const zip = new JSZip();
+      zip.file('aiji_backup.json', jsonStr);
+      zip.file(
+        'manifest.json',
+        JSON.stringify(
+          {
+            app: 'Ai 记 (Aiji)',
+            schema: 'aiji-bundle-v2',
+            version: 2,
+            exportedAt: new Date(nowTs).toISOString(),
+            totalRecords: totalCount,
+          },
+          null,
+          2
+        )
+      );
+      blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+    }
 
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

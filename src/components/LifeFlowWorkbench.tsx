@@ -41,27 +41,27 @@ const EXPENSE_PHILOSOPHIES: Array<{
 }> = [
   {
     id: 'gui',
-    label: '🟢 归 · 值得投资',
+    label: '🟢 值 · 长期投资',
     badgeClass: 'badge-gui',
-    desc: '考证学习、健康运动、趁手工具。让未来的你感谢现在的你的投入。',
+    desc: '专业学习、健康运动、趁手工具。让未来的你持续受益的高价值投入。',
   },
   {
     id: 'xu',
-    label: '⚪️ 需 · 维持生存',
+    label: '⚪️ 需 · 日常刚需',
     badgeClass: 'badge-xu',
-    desc: '房租、三餐、日常通勤。维持生活底线的必要开支，追求合理性价比。',
+    desc: '房租水电、日常三餐、通勤交通。维持正常生活运转的基础开支。',
   },
   {
     id: 'fou',
-    label: '🔴 否 · 冲动浪费',
+    label: '🔴 耗 · 冲动消耗',
     badgeClass: 'badge-fou',
-    desc: '冲动凑单、吃灰摆件、无效社交。复盘中需要极力识别和减少的黑洞。',
+    desc: '冲动凑单、闲置摆件、跟风消费。复盘时需要重点识别与压缩的支出。',
   },
   {
     id: 'later',
-    label: '⏳ 待 · 稍后复盘',
+    label: '⏳ 待 · 待定复盘',
     badgeClass: 'badge-xu',
-    desc: '当下无法判断属性？先记下来，留给晚间或周末复盘时再做灵魂审问。',
+    desc: '当下难以定性？先快速记下金额，留待晚间或周末复盘时再归类。',
   },
 ];
 
@@ -73,27 +73,27 @@ const INCOME_PHILOSOPHIES: Array<{
 }> = [
   {
     id: 'core',
-    label: '🔵 核 · 劳动护城河',
+    label: '🔵 主 · 核心主业',
     badgeClass: 'badge-core',
-    desc: '工资、兼职、劳务报酬。用时间和专业技能筑起的生活底气。',
+    desc: '主业薪资、专业咨询与劳务报酬，构建稳定的现金流安全垫。',
   },
   {
     id: 'sleep',
-    label: '🟣 睡 · 被动复利',
+    label: '🟣 复 · 被动复利',
     badgeClass: 'badge-sleep',
-    desc: '股息、利息、房租、数字版税。脱离劳动时间依然在24小时增长的资产加速器。',
+    desc: '股息分红、利息、租金、数字作品与开源赞助等持续复利流入。',
   },
   {
     id: 'luck',
-    label: '🟠 幸 · 意外之喜',
+    label: '🟠 偶 · 偶然所得',
     badgeClass: 'badge-luck',
-    desc: '红包、中奖、理赔、馈赠。生活给予的额外彩蛋，心存感激但不产生依赖。',
+    desc: '礼金红包、抽奖奖金、补贴退税等非经常性收入，理性看待不产生依赖。',
   },
   {
     id: 'later',
-    label: '⏳ 待 · 暂不定义',
+    label: '⏳ 待 · 暂不归类',
     badgeClass: 'badge-xu',
-    desc: '混合入账或暂未拆分，先入袋为安。',
+    desc: '混合入账或暂未拆分，先记录入账总额。',
   },
 ];
 
@@ -379,19 +379,19 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
           <span className="stat-label">期间时间投入 & 投资率</span>
           <span className="stat-value tabular">
             {(totalMinutes / 60).toFixed(1)} 小时{' '}
-            <span style={{ fontSize: 14, color: 'var(--color-gui)' }}>
-              (归占 {timeInvestRate}%)
+            <span style={{ fontSize: 13.5, color: 'var(--color-gui)' }}>
+              (值占 {timeInvestRate}%)
             </span>
           </span>
-          <span className="stat-sub">滋养身心为「归」，维持生活为「需」，虚度为「否」</span>
+          <span className="stat-sub">专注成长为「值」，生活恢复为「需」，虚度为「耗」</span>
         </div>
 
         <div className="stat-card" onClick={() => switchTab('mood')} style={{ cursor: 'pointer' }}>
           <span className="stat-label">情绪与瞬间感悟</span>
           <span className="stat-value tabular">{filteredMoods.length} 条</span>
           <span className="stat-sub">
-            {filteredMoods.filter((m) => !m.isShredded).length} 条归入心底 ·{' '}
-            {filteredMoods.filter((m) => m.isShredded).length} 条烦恼已粉碎
+            {filteredMoods.filter((m) => !m.isShredded).length} 条珍藏心底 ·{' '}
+            {filteredMoods.filter((m) => m.isShredded).length} 条烦恼已封存
           </span>
         </div>
       </div>
@@ -399,7 +399,7 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
       {/* 1. OVERVIEW TIMELINE */}
       {tab === 'overview' && (
         <div className="surface-card">
-          <h3 style={{ margin: '0 0 14px', fontSize: 16 }}>日常钱、时间与情绪的去向时间线</h3>
+          <h3 style={{ margin: '0 0 14px', fontSize: 16 }}>日常消费、时间与心境流向时间线</h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {[
               ...filteredValues.map((v) => ({ kind: 'value' as const, ts: v.createdAt, data: v })),
@@ -410,22 +410,19 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
               .map((entry, idx) => (
                 <div
                   key={idx}
+                  className="timeline-row"
                   style={{
                     padding: '12px 14px',
                     borderRadius: 12,
                     border: '1px solid var(--border-subtle)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 12,
                   }}
                 >
                   {entry.kind === 'value' && (
                     <>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, minWidth: 0, flex: 1 }}>
                         {renderPhilosophyBadge(entry.data.billType, entry.data.type)}
-                        <div>
-                          <div style={{ fontWeight: 600 }}>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 600, wordBreak: 'break-word' }}>
                             [{entry.data.billType}] {entry.data.category}{' '}
                             {entry.data.note ? `· ${entry.data.note}` : ''}
                           </div>
@@ -437,6 +434,7 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                       <strong
                         className="tabular"
                         style={{
+                          flexShrink: 0,
                           color:
                             entry.data.billType === '收入'
                               ? 'var(--color-gui)'
@@ -451,7 +449,7 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
 
                   {entry.kind === 'time' && (
                     <>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, minWidth: 0, flex: 1 }}>
                         <span
                           className={`badge ${
                             entry.data.categoryType === 'gui'
@@ -463,13 +461,13 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                         >
                           时间 ·{' '}
                           {entry.data.categoryType === 'gui'
-                            ? '归(投资)'
+                            ? '值(投资)'
                             : entry.data.categoryType === 'xu'
-                            ? '需(生存)'
-                            : '否(消耗)'}
+                            ? '需(恢复)'
+                            : '耗(虚度)'}
                         </span>
-                        <div>
-                          <div style={{ fontWeight: 600 }}>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 600, wordBreak: 'break-word' }}>
                             {entry.data.tags.join(' / ')} {entry.data.note ? `· ${entry.data.note}` : ''}
                           </div>
                           <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
@@ -477,7 +475,7 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                           </div>
                         </div>
                       </div>
-                      <span className="tabular" style={{ fontWeight: 600 }}>
+                      <span className="tabular" style={{ fontWeight: 600, flexShrink: 0 }}>
                         {entry.data.durationMinutes} 分钟
                       </span>
                     </>
@@ -485,17 +483,17 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
 
                   {entry.kind === 'mood' && (
                     <>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <span style={{ fontSize: 22 }}>{entry.data.emoji}</span>
-                        <div>
+                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, minWidth: 0, flex: 1 }}>
+                        <span style={{ fontSize: 22, flexShrink: 0 }}>{entry.data.emoji}</span>
+                        <div style={{ minWidth: 0 }}>
                           <div
                             className={entry.data.isShredded ? 'mood-shredded-text' : ''}
-                            style={{ fontWeight: 500 }}
+                            style={{ fontWeight: 500, wordBreak: 'break-word' }}
                           >
                             {entry.data.content}
                           </div>
                           <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                            {entry.data.isShredded ? '⚡️ 烦恼已粉碎模糊处理 · ' : '❤️ 归入心底 · '}
+                            {entry.data.isShredded ? '⚡️ 烦恼已模糊封存 · ' : '❤️ 珍藏心底 · '}
                             {new Date(entry.ts).toLocaleString('zh-CN')}
                           </div>
                         </div>
@@ -515,9 +513,9 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
         </div>
       )}
 
-      {/* 2. VALUE LEDGER (归/需/否 & 核/睡/幸) */}
+      {/* 2. VALUE LEDGER (值/需/耗 & 主/复/偶) */}
       {tab === 'ledger' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '380px minmax(0, 1fr)', gap: 18 }}>
+        <div className="split-sidebar-left">
           <form
             className="surface-card"
             onSubmit={(e) => {
@@ -541,7 +539,7 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
             }}
             style={{ display: 'flex', flexDirection: 'column', gap: 14, alignSelf: 'start' }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
               <h3 style={{ margin: 0, fontSize: 16 }}>价值记账</h3>
               <div className="segmented-bar">
                 <button
@@ -586,7 +584,7 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
 
             <div className="form-field">
               <label className="form-label">
-                {billType === '支出' ? '消费价值定性 (归 / 需 / 否)' : '收入抗风险结构 (核 / 睡 / 幸)'}
+                {billType === '支出' ? '消费价值定性 (值 / 需 / 耗)' : '收入结构定性 (主 / 复 / 偶)'}
               </label>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {(billType === '支出' ? EXPENSE_PHILOSOPHIES : INCOME_PHILOSOPHIES).map((p) => (
@@ -640,28 +638,25 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
           </form>
 
           <div className="surface-card">
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 6, marginBottom: 12 }}>
               <h3 style={{ margin: 0, fontSize: 16 }}>账本历史明细 ({filteredValues.length})</h3>
               <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                目标：减少「否」，控制「需」，增加「归」；守住「核」，养大「睡」，不赌「幸」
+                原则：压缩「耗」，控制「需」，壮大「值」；筑牢「主」，培育「复」，平常心看「偶」
               </span>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {filteredValues.map((v) => (
                 <div
                   key={v.id}
+                  className="timeline-row"
                   style={{
                     padding: '12px 14px',
                     borderRadius: 10,
                     border: '1px solid var(--border-subtle)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 12,
                   }}
                 >
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       {renderPhilosophyBadge(v.billType, v.type)}
                       <strong>{v.category}</strong>
                       <span style={{ fontSize: 12, color: 'var(--text-muted)' }} className="tabular">
@@ -669,12 +664,12 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                       </span>
                     </div>
                     {v.note && (
-                      <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 4 }}>
+                      <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 4, wordBreak: 'break-word' }}>
                         {v.note}
                       </div>
                     )}
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
                     <strong
                       className="tabular"
                       style={{
@@ -703,7 +698,7 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
 
       {/* 3. SHOPPING COOLDOWN POOL & WISHLIST */}
       {tab === 'cooling' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '370px minmax(0, 1fr)', gap: 18 }}>
+        <div className="split-sidebar-left">
           <form
             className="surface-card"
             onSubmit={(e) => {
@@ -1029,17 +1024,14 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                     .map((item) => (
                       <div
                         key={item.id}
+                        className="timeline-row"
                         style={{
                           padding: '12px 14px',
                           borderRadius: 10,
                           border: '1px solid var(--border-subtle)',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          gap: 12,
                         }}
                       >
-                        <div>
+                        <div style={{ minWidth: 0, flex: 1 }}>
                           <div style={{ fontWeight: 650 }}>
                             {item.title}{' '}
                             <span className="tabular" style={{ color: 'var(--accent-brand)' }}>
@@ -1050,7 +1042,7 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                             {item.reasonTags.join(' · ')} {item.note ? ` — ${item.note}` : ''}
                           </div>
                         </div>
-                        <div style={{ display: 'flex', gap: 6 }}>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                           <button
                             type="button"
                             className="btn btn-sm"
@@ -1089,16 +1081,14 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                   .map((item) => (
                     <div
                       key={item.id}
+                      className="timeline-row"
                       style={{
                         padding: '10px 12px',
                         borderRadius: 10,
                         border: '1px solid var(--border-subtle)',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
                       }}
                     >
-                      <div>
+                      <div style={{ minWidth: 0, flex: 1 }}>
                         <span
                           className={`badge ${
                             item.status === 'rejected' ? 'badge-gui' : 'badge-core'
@@ -1110,7 +1100,7 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                         <strong>{item.title}</strong>{' '}
                         <span className="tabular">({formatMoney(item.price, 'CNY')})</span>
                       </div>
-                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                         {item.status === 'purchased' && !item.syncedGoodsId && (
                           <button
                             type="button"
@@ -1142,7 +1132,7 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
 
       {/* 4. TIME SLICES */}
       {tab === 'time' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '360px minmax(0, 1fr)', gap: 18 }}>
+        <div className="split-sidebar-left">
           <form
             className="surface-card"
             onSubmit={(e) => {
@@ -1158,7 +1148,7 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
             }}
             style={{ display: 'flex', flexDirection: 'column', gap: 14, alignSelf: 'start' }}
           >
-            <h3 style={{ margin: 0, fontSize: 16 }}>⏳ 刚才这段时间属于？</h3>
+            <h3 style={{ margin: 0, fontSize: 16 }}>⏳ 记录一段专注或生活时间</h3>
 
             <div className="form-field">
               <label className="form-label">
@@ -1191,9 +1181,9 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
               <label className="form-label">时间价值定性</label>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {[
-                  ['gui', '🟢 归 · 投资与成长', '深度工作、学习新技能、运动、冥想、陪伴家人'],
-                  ['xu', '⚪️ 需 · 生存与恢复', '睡眠、吃饭、通勤、日常家务休息'],
-                  ['fou', '🔴 否 · 虚度与消耗', '漫无目的刷短视频、发呆内耗、无效社交'],
+                  ['gui', '🟢 值 · 投资与成长', '深度工作、学习新技能、运动健身、阅读与陪伴家人'],
+                  ['xu', '⚪️ 需 · 生存与恢复', '睡眠、三餐、通勤交通、日常家务与必要休息'],
+                  ['fou', '🔴 耗 · 虚度与消耗', '漫无目的刷短视频、焦虑内耗、低效琐事消磨'],
                 ].map(([k, title, desc]) => (
                   <button
                     key={k}
@@ -1218,7 +1208,7 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
             </div>
 
             <div className="form-field">
-              <label className="form-label">做了什么（标签）</label>
+              <label className="form-label">活动标签</label>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {TIME_TAGS.map((tg) => (
                   <button
@@ -1243,7 +1233,7 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                 className="input-field"
                 value={timeNote}
                 onChange={(e) => setTimeNote(e.target.value)}
-                placeholder="记录产出或感受..."
+                placeholder="记录这段时间的产出或感受..."
               />
             </div>
 
@@ -1258,17 +1248,15 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
               {filteredTimes.map((t) => (
                 <div
                   key={t.id}
+                  className="timeline-row"
                   style={{
                     padding: '12px 14px',
                     borderRadius: 10,
                     border: '1px solid var(--border-subtle)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
                   }}
                 >
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <span
                         className={`badge ${
                           t.categoryType === 'gui'
@@ -1279,10 +1267,10 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                         }`}
                       >
                         {t.categoryType === 'gui'
-                          ? '归 · 投资'
+                          ? '值 · 投资'
                           : t.categoryType === 'xu'
-                          ? '需 · 生存'
-                          : '否 · 消耗'}
+                          ? '需 · 恢复'
+                          : '耗 · 虚度'}
                       </span>
                       <strong>{t.tags.join(' · ')}</strong>
                       <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
@@ -1295,7 +1283,7 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                       </div>
                     )}
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
                     <strong className="tabular">{t.durationMinutes} 分钟</strong>
                     <button
                       type="button"
@@ -1313,11 +1301,11 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
         </div>
       )}
 
-      {/* 5. MOOD TREEHOLE (归入心底 vs 粉碎烦恼) */}
+      {/* 5. MOOD TREEHOLE (珍藏心底 vs 粉碎封存) */}
       {tab === 'mood' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '360px minmax(0, 1fr)', gap: 18 }}>
+        <div className="split-sidebar-left">
           <div className="surface-card" style={{ display: 'flex', flexDirection: 'column', gap: 14, alignSelf: 'start' }}>
-            <h3 style={{ margin: 0, fontSize: 16 }}>💭 此刻，在想什么？</h3>
+            <h3 style={{ margin: 0, fontSize: 16 }}>💭 记录当下的心情与感悟</h3>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               {MOOD_EMOJIS.map((em) => (
                 <button
@@ -1346,7 +1334,7 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
               className="textarea-field"
               value={moodText}
               onChange={(e) => setMoodText(e.target.value)}
-              placeholder="记录下这个瞬间的情绪或灵感..."
+              placeholder="写下这一刻的真实心境、顿悟或想吐露的烦闷..."
             />
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -1365,7 +1353,7 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                   setMoodText('');
                 }}
               >
-                <Heart size={14} /> ❤️ 归入心底（珍藏在时间线上）
+                <Heart size={14} /> ❤️ 珍藏心底（清晰保存在生活流时间线）
               </button>
               <button
                 type="button"
@@ -1382,11 +1370,11 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                   setMoodText('');
                 }}
               >
-                <Zap size={14} /> ⚡️ 粉碎烦恼（列表模糊封存，翻篇向前看）
+                <Zap size={14} /> ⚡️ 粉碎封存（毛玻璃模糊遮罩，放下翻篇）
               </button>
             </div>
             <div className="form-hint">
-              说明：「粉碎」在列表中高斯模糊隐藏具体文字；若确实不想保留任何痕迹，请在右侧记录上点击彻底删除。
+              说明：「粉碎封存」默认对正文进行高斯模糊保护且永不进入 AI 复盘候选列表；若需彻底抹除，可点击记录右侧删除图标。
             </div>
           </div>
 
@@ -1398,22 +1386,20 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                 return (
                   <div
                     key={m.id}
+                    className="timeline-row"
                     style={{
                       padding: 14,
                       borderRadius: 12,
                       border: '1px solid var(--border-subtle)',
-                      display: 'flex',
-                      justifyContent: 'space-between',
                       alignItems: 'flex-start',
-                      gap: 12,
                     }}
                   >
-                    <div style={{ display: 'flex', gap: 12 }}>
-                      <span style={{ fontSize: 26 }}>{m.emoji}</span>
-                      <div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                    <div style={{ display: 'flex', gap: 12, minWidth: 0, flex: 1 }}>
+                      <span style={{ fontSize: 25, flexShrink: 0 }}>{m.emoji}</span>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
                           <span className={`badge ${m.isShredded ? 'badge-xu' : 'badge-gui'}`}>
-                            {m.isShredded ? '⚡️ 烦恼已粉碎封存' : '❤️ 归入心底'}
+                            {m.isShredded ? '⚡️ 已模糊封存' : '❤️ 珍藏心底'}
                           </span>
                           <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                             {new Date(m.createdAt).toLocaleString('zh-CN')}
@@ -1425,7 +1411,7 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                               ? `mood-shredded-text ${isPeek ? 'peek' : ''}`
                               : ''
                           }
-                          style={{ margin: 0, fontSize: 14 }}
+                          style={{ margin: 0, fontSize: 14, wordBreak: 'break-word' }}
                         >
                           {m.content}
                         </p>
@@ -1445,7 +1431,7 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                             )
                           }
                         >
-                          <Eye size={13} /> {isPeek ? '重新模糊' : '临时查看'}
+                          <Eye size={13} /> {isPeek ? '恢复模糊' : '临时查看'}
                         </button>
                       ) : (
                         <button
@@ -1453,14 +1439,14 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                           className="btn btn-sm btn-ghost"
                           onClick={() => shredMoodLog(m.id)}
                         >
-                          <Zap size={13} /> 粉碎
+                          <Zap size={13} /> 封存
                         </button>
                       )}
                       <button
                         type="button"
                         className="icon-btn"
                         style={{ width: 28, height: 28 }}
-                        title="彻底抹除记录"
+                        title="彻底删除记录"
                         onClick={() => deleteMoodLog(m.id)}
                       >
                         <Trash2 size={13} />
@@ -1474,7 +1460,7 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Soul Interrogation Early-Buy Warning Modal */}
+      {/* Rational Early-Buy Confirmation Modal */}
       {earlyBuyWarningItem && (
         <div className="modal-backdrop" onClick={() => setEarlyBuyWarningItem(null)}>
           <div
@@ -1485,12 +1471,12 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
             <div className="modal-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--color-fou)' }}>
                 <AlertTriangle size={18} />
-                <h3>🚨 滴滴滴！冲动小魔鬼出现了！</h3>
+                <h3>⏳ 冷静观察期尚未结束</h3>
               </div>
             </div>
             <div className="modal-body">
               <p style={{ margin: '0 0 12px', fontSize: 14.5, lineHeight: 1.65 }}>
-                你的钱包正在疯狂颤抖！「<strong>{earlyBuyWarningItem.title}</strong>」的冷静进度条还没拉满，这时候提前下手大概率会沦为“吃灰神器”哦。快放下手机，深呼吸三秒钟！
+                「<strong>{earlyBuyWarningItem.title}</strong>」仍处于你设定的冷静倒计时内。建议等冷静期满后再做最终决定，避免因一时冲动购入低频闲置物品。确定现在提前记录购入吗？
               </p>
             </div>
             <div className="modal-footer">
@@ -1502,14 +1488,14 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                   setEarlyBuyWarningItem(null);
                 }}
               >
-                执意购买
+                确认已购入
               </button>
               <button
                 type="button"
                 className="btn btn-primary"
                 onClick={() => setEarlyBuyWarningItem(null)}
               >
-                再冷静下 🧊
+                继续冷静观察 🧊
               </button>
             </div>
           </div>

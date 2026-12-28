@@ -225,9 +225,9 @@ export const GoodsEditorModal: React.FC<EditorProps> = ({ initialItem, onClose }
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+        <form onSubmit={handleSubmit} className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
           {/* Basic Info */}
-          <div style={{ display: 'flex', gap: 18, alignItems: 'flex-start' }}>
+          <div className="editor-hero-row">
             <button
               type="button"
               onClick={() => setShowIconPicker(true)}
@@ -454,12 +454,12 @@ export const GoodsEditorModal: React.FC<EditorProps> = ({ initialItem, onClose }
                   </span>
                 </label>
                 {enableUsage && (
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                     <input
                       type="number"
                       min="0"
                       className="input-field tabular"
-                      style={{ width: 100 }}
+                      style={{ width: 96 }}
                       value={useCount}
                       onChange={(e) => setUseCount(e.target.value)}
                       placeholder="已用次数"
@@ -477,7 +477,7 @@ export const GoodsEditorModal: React.FC<EditorProps> = ({ initialItem, onClose }
                         type="number"
                         min="1"
                         className="input-field tabular"
-                        style={{ width: 90 }}
+                        style={{ width: 88 }}
                         value={useTotal}
                         onChange={(e) => setUseTotal(e.target.value)}
                         placeholder="总次数"
@@ -755,7 +755,7 @@ export const GoodsEditorModal: React.FC<EditorProps> = ({ initialItem, onClose }
             </div>
           </div>
 
-          <div className="modal-footer" style={{ margin: '0 -22px -20px' }}>
+          <div className="modal-footer modal-form-footer">
             <button type="button" className="btn" onClick={onClose}>
               取消
             </button>
@@ -819,7 +819,7 @@ export const GoodsUsageModal: React.FC<{ item: GoodsItem; onClose: () => void }>
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
             <Hash size={18} />
             <h3>使用次数打卡与历史明细 · {liveItem.name}</h3>
           </div>
@@ -861,19 +861,20 @@ export const GoodsUsageModal: React.FC<{ item: GoodsItem; onClose: () => void }>
               <input
                 type="datetime-local"
                 className="input-field tabular"
+                style={{ flex: '1 1 180px' }}
                 value={backdateStr}
                 onChange={(e) => setBackdateStr(e.target.value)}
                 title="留空则为当前时间；选择过去时间可补录"
               />
               <input
                 className="input-field"
-                style={{ flex: 1, minWidth: 160 }}
+                style={{ flex: '1 1 160px', minWidth: 0 }}
                 placeholder="使用场景备注（选填）..."
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
               />
             </div>
-            <div style={{ display: 'flex', gap: 10 }}>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               <button
                 type="button"
                 className="btn btn-primary"
@@ -902,7 +903,7 @@ export const GoodsUsageModal: React.FC<{ item: GoodsItem; onClose: () => void }>
             </div>
             {records.length === 0 ? (
               <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>
-                还没有逐次打卡明细（旧累计次数不会自动伪造历史时间点）。
+                还没有逐次打卡明细（旧累计次数不会自动生成历史时间点）。
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 270, overflowY: 'auto' }}>
@@ -911,16 +912,13 @@ export const GoodsUsageModal: React.FC<{ item: GoodsItem; onClose: () => void }>
                   return (
                     <div
                       key={r.id}
+                      className="timeline-row"
                       style={{
                         padding: '10px 12px',
                         borderRadius: 10,
                         border: '1px solid var(--border-subtle)',
                         background: 'var(--bg-surface)',
                         opacity: isUndone ? 0.58 : 1,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 10,
                       }}
                     >
                       <div>

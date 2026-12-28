@@ -12,6 +12,7 @@ import {
   Database,
   Frame,
   Heart,
+  Menu,
   Moon,
   Package,
   Plus,
@@ -22,6 +23,7 @@ import {
   Sparkles,
   Sun,
   Wallet,
+  X,
 } from 'lucide-react';
 import { WorkbenchProvider, useWorkbench } from './store/WorkbenchContext';
 import { GoodsWorkbench } from './components/GoodsWorkbench';
@@ -64,6 +66,7 @@ const WorkbenchShell: React.FC = () => {
   const [lifeTab, setLifeTab] = useState<LifeFlowSubTab>('overview');
   const [reportTab, setReportTab] = useState<ReportSubTab>('overview');
   const [systemTab, setSystemTab] = useState<SystemSubTab>('preferences');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [showOcrModal, setShowOcrModal] = useState(false);
@@ -83,6 +86,17 @@ const WorkbenchShell: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const navigateTo = (
+    nextSection: PrimarySection,
+    opts?: { life?: LifeFlowSubTab; report?: ReportSubTab; system?: SystemSubTab }
+  ) => {
+    setSection(nextSection);
+    if (opts?.life) setLifeTab(opts.life);
+    if (opts?.report) setReportTab(opts.report);
+    if (opts?.system) setSystemTab(opts.system);
+    setMobileMenuOpen(false);
+  };
+
   const handleQuickAction = (act: QuickActionType) => {
     switch (act) {
       case 'manual_goods':
@@ -92,24 +106,20 @@ const WorkbenchShell: React.FC = () => {
         setShowOcrModal(true);
         break;
       case 'new_sub':
-        setSection('subs');
+        navigateTo('subs');
         break;
       case 'value_record':
-        setSection('lifeflow');
-        setLifeTab('ledger');
+        navigateTo('lifeflow', { life: 'ledger' });
         break;
       case 'cooling':
       case 'seed':
-        setSection('lifeflow');
-        setLifeTab('cooling');
+        navigateTo('lifeflow', { life: 'cooling' });
         break;
       case 'time':
-        setSection('lifeflow');
-        setLifeTab('time');
+        navigateTo('lifeflow', { life: 'time' });
         break;
       case 'mood':
-        setSection('lifeflow');
-        setLifeTab('mood');
+        navigateTo('lifeflow', { life: 'mood' });
         break;
     }
   };
@@ -124,15 +134,15 @@ const WorkbenchShell: React.FC = () => {
   const sectionMeta: Record<PrimarySection, { title: string; subtitle: string }> = {
     goods: {
       title: '物品资产库',
-      subtitle: '记录拥有与陪伴，把买回来的成本摊进每一天与每一次真实使用',
+      subtitle: '量化持有与陪伴周期，将入手成本平摊到每一天与每一次真实使用',
     },
     wall: {
       title: '置物墙展览馆',
-      subtitle: '自由拖拽、缩放与旋转布置你的桌面装备与私藏全家福',
+      subtitle: '支持触屏与鼠标自由拖拽、缩放与旋转陈列你的桌面装备与私藏器物',
     },
     subs: {
       title: '周期订阅与永久买断',
-      subtitle: '分币种独立管理持续付费服务、试用期提醒与逐笔账单核对',
+      subtitle: '分币种独立管理持续付费契约、试用期提醒与逐笔账单核对',
     },
     subs_calendar: {
       title: '订阅续费日历',
@@ -140,15 +150,15 @@ const WorkbenchShell: React.FC = () => {
     },
     lifeflow: {
       title: '生活流工作台',
-      subtitle: '价值账本 (归/需/否 · 核/睡/幸)、购物冷静池、时间切片与情绪树洞',
+      subtitle: '双四象限价值账本 (值/需/耗 · 主/复/偶)、购物冷静池、时间切片与情绪树洞',
     },
     reports: {
       title: '数据报表与 AI 深度复盘',
-      subtitle: '12个月净值趋势、11项消费灵魂画像与脱敏自选数据 AI 对话',
+      subtitle: '12个月净值趋势、11项量化消费洞察与脱敏自选数据 AI 对话',
     },
     settings: {
-      title: '管理、备份与使用指南',
-      subtitle: '分类与多币种汇率、统一提醒中心、.aiji/.guifou 备份恢复与 27 章完整说明',
+      title: '系统设置、备份与手册',
+      subtitle: '分类与多币种汇率、统一提醒中心、.aiji 离线备份恢复与官方使用手册',
     },
   };
 
@@ -157,8 +167,17 @@ const WorkbenchShell: React.FC = () => {
 
   return (
     <div className="workbench-shell">
-      {/* Left Desktop Sidebar Rail */}
-      <aside className="sidebar-rail">
+      {/* Mobile Slide-Over Drawer Backdrop */}
+      {mobileMenuOpen && (
+        <div
+          className="mobile-drawer-backdrop"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Left Desktop Sidebar / Mobile Drawer Rail */}
+      <aside className={`sidebar-rail ${mobileMenuOpen ? 'mobile-open' : ''}`}>
         <div className="brand-header">
           <div className="brand-identity">
             <div className="brand-seal">
@@ -166,21 +185,33 @@ const WorkbenchShell: React.FC = () => {
             </div>
             <div className="brand-titles">
               <h1>Ai 记 · Aiji</h1>
-              <p>物有所归，时有所记</p>
+              <p>心中有数，岁月有记</p>
             </div>
           </div>
+          <button
+            type="button"
+            className="icon-btn mobile-drawer-close"
+            style={{ width: 30, height: 30 }}
+            onClick={() => setMobileMenuOpen(false)}
+            aria-label="关闭菜单"
+          >
+            <X size={16} />
+          </button>
         </div>
 
         <button
           id="btn-global-quick-add"
           type="button"
           className="quick-create-trigger"
-          onClick={() => setShowQuickAdd(true)}
+          onClick={() => {
+            setMobileMenuOpen(false);
+            setShowQuickAdd(true);
+          }}
         >
           <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
             <Plus size={16} /> 快速记录
           </span>
-          <span className="kbd-hint">⌘K</span>
+          <span className="kbd-hint desktop-only">⌘K</span>
         </button>
 
         <nav className="nav-scroll" aria-label="主导航">
@@ -189,7 +220,7 @@ const WorkbenchShell: React.FC = () => {
             id="nav-goods"
             type="button"
             className={`nav-item-btn ${section === 'goods' ? 'active' : ''}`}
-            onClick={() => setSection('goods')}
+            onClick={() => navigateTo('goods')}
           >
             <span className="nav-item-left">
               <Package size={16} /> 物品资产库
@@ -201,7 +232,7 @@ const WorkbenchShell: React.FC = () => {
             id="nav-wall"
             type="button"
             className={`nav-item-btn ${section === 'wall' ? 'active' : ''}`}
-            onClick={() => setSection('wall')}
+            onClick={() => navigateTo('wall')}
           >
             <span className="nav-item-left">
               <Frame size={16} /> 置物墙展览
@@ -212,7 +243,7 @@ const WorkbenchShell: React.FC = () => {
             id="nav-subs"
             type="button"
             className={`nav-item-btn ${section === 'subs' ? 'active' : ''}`}
-            onClick={() => setSection('subs')}
+            onClick={() => navigateTo('subs')}
           >
             <span className="nav-item-left">
               <CreditCard size={16} /> 订阅与买断
@@ -224,24 +255,21 @@ const WorkbenchShell: React.FC = () => {
             id="nav-subs-calendar"
             type="button"
             className={`nav-item-btn ${section === 'subs_calendar' ? 'active' : ''}`}
-            onClick={() => setSection('subs_calendar')}
+            onClick={() => navigateTo('subs_calendar')}
           >
             <span className="nav-item-left">
               <Calendar size={16} /> 订阅日历
             </span>
           </button>
 
-          <div className="nav-group-label">生活流与欲望管理</div>
+          <div className="nav-group-label">生活流与理性决策</div>
           <button
             id="nav-lifeflow-overview"
             type="button"
             className={`nav-item-btn ${
               section === 'lifeflow' && lifeTab === 'overview' ? 'active' : ''
             }`}
-            onClick={() => {
-              setSection('lifeflow');
-              setLifeTab('overview');
-            }}
+            onClick={() => navigateTo('lifeflow', { life: 'overview' })}
           >
             <span className="nav-item-left">
               <Sparkles size={16} /> 生活流时间线
@@ -254,10 +282,7 @@ const WorkbenchShell: React.FC = () => {
             className={`nav-item-btn ${
               section === 'lifeflow' && lifeTab === 'ledger' ? 'active' : ''
             }`}
-            onClick={() => {
-              setSection('lifeflow');
-              setLifeTab('ledger');
-            }}
+            onClick={() => navigateTo('lifeflow', { life: 'ledger' })}
           >
             <span className="nav-item-left">
               <Wallet size={16} /> 价值账本
@@ -271,10 +296,7 @@ const WorkbenchShell: React.FC = () => {
             className={`nav-item-btn ${
               section === 'lifeflow' && lifeTab === 'cooling' ? 'active' : ''
             }`}
-            onClick={() => {
-              setSection('lifeflow');
-              setLifeTab('cooling');
-            }}
+            onClick={() => navigateTo('lifeflow', { life: 'cooling' })}
           >
             <span className="nav-item-left">
               <Snowflake size={16} /> 冷静池 & 种草
@@ -288,10 +310,7 @@ const WorkbenchShell: React.FC = () => {
             className={`nav-item-btn ${
               section === 'lifeflow' && lifeTab === 'time' ? 'active' : ''
             }`}
-            onClick={() => {
-              setSection('lifeflow');
-              setLifeTab('time');
-            }}
+            onClick={() => navigateTo('lifeflow', { life: 'time' })}
           >
             <span className="nav-item-left">
               <Clock size={16} /> 时间切片
@@ -304,10 +323,7 @@ const WorkbenchShell: React.FC = () => {
             className={`nav-item-btn ${
               section === 'lifeflow' && lifeTab === 'mood' ? 'active' : ''
             }`}
-            onClick={() => {
-              setSection('lifeflow');
-              setLifeTab('mood');
-            }}
+            onClick={() => navigateTo('lifeflow', { life: 'mood' })}
           >
             <span className="nav-item-left">
               <Heart size={16} /> 情绪树洞
@@ -321,13 +337,10 @@ const WorkbenchShell: React.FC = () => {
             className={`nav-item-btn ${
               section === 'reports' && reportTab !== 'ai_chat' ? 'active' : ''
             }`}
-            onClick={() => {
-              setSection('reports');
-              setReportTab('overview');
-            }}
+            onClick={() => navigateTo('reports', { report: 'overview' })}
           >
             <span className="nav-item-left">
-              <BarChart3 size={16} /> 报表与灵魂画像
+              <BarChart3 size={16} /> 报表与消费洞察
             </span>
           </button>
 
@@ -337,27 +350,21 @@ const WorkbenchShell: React.FC = () => {
             className={`nav-item-btn ${
               section === 'reports' && reportTab === 'ai_chat' ? 'active' : ''
             }`}
-            onClick={() => {
-              setSection('reports');
-              setReportTab('ai_chat');
-            }}
+            onClick={() => navigateTo('reports', { report: 'ai_chat' })}
           >
             <span className="nav-item-left">
               <Bot size={16} /> 与 AI 对话复盘
             </span>
           </button>
 
-          <div className="nav-group-label">系统、数据与指南</div>
+          <div className="nav-group-label">系统、数据与手册</div>
           <button
             id="nav-reminders"
             type="button"
             className={`nav-item-btn ${
               section === 'settings' && systemTab === 'reminders' ? 'active' : ''
             }`}
-            onClick={() => {
-              setSection('settings');
-              setSystemTab('reminders');
-            }}
+            onClick={() => navigateTo('settings', { system: 'reminders' })}
           >
             <span className="nav-item-left">
               <Bell size={16} /> 提醒管理
@@ -371,10 +378,7 @@ const WorkbenchShell: React.FC = () => {
             className={`nav-item-btn ${
               section === 'settings' && systemTab === 'backup' ? 'active' : ''
             }`}
-            onClick={() => {
-              setSection('settings');
-              setSystemTab('backup');
-            }}
+            onClick={() => navigateTo('settings', { system: 'backup' })}
           >
             <span className="nav-item-left">
               <Database size={16} /> 数据备份恢复
@@ -392,10 +396,7 @@ const WorkbenchShell: React.FC = () => {
                 ? 'active'
                 : ''
             }`}
-            onClick={() => {
-              setSection('settings');
-              setSystemTab('preferences');
-            }}
+            onClick={() => navigateTo('settings', { system: 'preferences' })}
           >
             <span className="nav-item-left">
               <Settings size={16} /> 偏好与多币种设置
@@ -408,20 +409,21 @@ const WorkbenchShell: React.FC = () => {
             className={`nav-item-btn ${
               section === 'settings' && systemTab === 'guide' ? 'active' : ''
             }`}
-            onClick={() => {
-              setSection('settings');
-              setSystemTab('guide');
-            }}
+            onClick={() => navigateTo('settings', { system: 'guide' })}
           >
             <span className="nav-item-left">
-              <BookOpen size={16} /> 使用指南
+              <BookOpen size={16} /> 官方使用手册
             </span>
           </button>
         </nav>
 
         <div className="sidebar-footer">
-          <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Award size={14} /> {settings.userNickname} · <strong className="tabular">{settings.points}</strong> 分
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+            <Award size={14} />{' '}
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {settings.userNickname}
+            </span>{' '}
+            · <strong className="tabular">{settings.points}</strong> 分
           </span>
           <button
             type="button"
@@ -443,6 +445,14 @@ const WorkbenchShell: React.FC = () => {
       <div className="workbench-main">
         <header className="workbench-topbar">
           <div className="topbar-title-group">
+            <button
+              type="button"
+              className="icon-btn mobile-menu-btn"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="打开导航菜单"
+            >
+              <Menu size={17} />
+            </button>
             <h2>{sectionMeta[section].title}</h2>
             <span className="topbar-subtitle">{sectionMeta[section].subtitle}</span>
           </div>
@@ -453,13 +463,14 @@ const WorkbenchShell: React.FC = () => {
               type="button"
               className="btn btn-sm"
               onClick={() => setShowAccountModal(true)}
-              title="多端数据库增量同步与私人账号管理"
+              title="多端数据库增量同步与私人账号空间"
             >
               <span
                 style={{
                   width: 8,
                   height: 8,
                   borderRadius: '50%',
+                  flexShrink: 0,
                   background:
                     syncStatus === 'offline'
                       ? 'var(--color-fou)'
@@ -471,32 +482,30 @@ const WorkbenchShell: React.FC = () => {
               <Cloud size={14} />
               <span>
                 {syncStatus === 'offline'
-                  ? '离线缓存'
-                  : `${(dbEngine || 'DB').toUpperCase()} · ${
-                      isAuthenticated && currentUser ? `@${currentUser.username}` : '云同步'
-                    }`}
+                  ? '离线'
+                  : isAuthenticated && currentUser
+                  ? `@${currentUser.username}`
+                  : '云同步'}
               </span>
             </button>
             <button
               type="button"
               className="btn btn-sm"
               onClick={() => setShowOcrModal(true)}
+              title="电商订单截图批量 OCR 识图入库"
             >
-              <ScanLine size={14} /> 订单识图
+              <ScanLine size={14} /> <span>识图</span>
             </button>
             <button
               type="button"
-              className="btn btn-sm"
-              onClick={() => {
-                setSection('reports');
-                setReportTab('ai_chat');
-              }}
+              className="btn btn-sm desktop-only"
+              onClick={() => navigateTo('reports', { report: 'ai_chat' })}
             >
               <Bot size={14} /> AI 复盘
             </button>
             <button
               type="button"
-              className="btn btn-sm btn-primary"
+              className="btn btn-sm btn-primary desktop-only"
               onClick={() => setShowQuickAdd(true)}
             >
               <Plus size={14} /> 快速记录
@@ -505,16 +514,16 @@ const WorkbenchShell: React.FC = () => {
         </header>
 
         <main className="workbench-body">
-          {/* Backup Reminder Banner (shown mainly when offline or beyond threshold) */}
+          {/* Backup Reminder Banner */}
           {needsBackupReminder && (
             <div className="backup-banner">
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13 }}>
-                <ShieldCheck size={17} color="var(--color-gui)" />
+                <ShieldCheck size={17} color="var(--color-gui)" style={{ flexShrink: 0 }} />
                 <span>
-                  <strong>备份一下，数据更安心：</strong>
+                  <strong>定期离线备份提示：</strong>
                   {syncStatus === 'offline'
-                    ? '当前处于浏览器离线缓存模式，建议定期导出 .aiji 备份文件。'
-                    : `数据已实时持久化在服务端 ${(dbEngine || 'SQL').toUpperCase()} 数据库，仍建议定期导出一份离线 .aiji 备份包留存。`}
+                    ? '当前处于浏览器本地缓存模式，建议导出 .aiji 备份文件妥善留存。'
+                    : `数据已实时持久化至服务端 ${(dbEngine || 'SQL').toUpperCase()} 数据库，仍建议定期导出一份离线 .aiji 快照存档。`}
                 </span>
               </div>
               <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
@@ -523,14 +532,14 @@ const WorkbenchShell: React.FC = () => {
                   className="btn btn-sm btn-primary"
                   onClick={() => createBackupDownload('aiji')}
                 >
-                  立即导出备份
+                  导出 .aiji 备份
                 </button>
                 <button
                   type="button"
                   className="btn btn-sm btn-ghost"
                   onClick={() => setBackupBannerDismissed(true)}
                 >
-                  本次关闭
+                  稍后提醒
                 </button>
               </div>
             </div>
@@ -572,30 +581,29 @@ const WorkbenchShell: React.FC = () => {
         </main>
       </div>
 
-      {/* Responsive Mobile Bottom Bar */}
+      {/* Responsive Mobile Bottom Bar (All 5 Core Modules + Quick Add FAB) */}
       <nav className="mobile-bottom-nav" aria-label="移动端底部导航">
         <button
           type="button"
-          className={`btn-ghost ${section === 'goods' ? 'active' : ''}`}
-          style={{ border: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', fontSize: 11 }}
-          onClick={() => setSection('goods')}
+          className={`mobile-nav-tab ${section === 'goods' || section === 'wall' ? 'active' : ''}`}
+          onClick={() => navigateTo('goods')}
         >
           <Package size={18} />
           <span>物品</span>
         </button>
         <button
           type="button"
-          className={`btn-ghost ${section === 'subs' ? 'active' : ''}`}
-          style={{ border: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', fontSize: 11 }}
-          onClick={() => setSection('subs')}
+          className={`mobile-nav-tab ${
+            section === 'subs' || section === 'subs_calendar' ? 'active' : ''
+          }`}
+          onClick={() => navigateTo('subs')}
         >
           <CreditCard size={18} />
           <span>订阅</span>
         </button>
         <button
           type="button"
-          className="btn btn-primary"
-          style={{ borderRadius: '50%', width: 42, height: 42, padding: 0 }}
+          className="mobile-nav-fab"
           onClick={() => setShowQuickAdd(true)}
           aria-label="快速记录"
         >
@@ -603,21 +611,27 @@ const WorkbenchShell: React.FC = () => {
         </button>
         <button
           type="button"
-          className={`btn-ghost ${section === 'lifeflow' ? 'active' : ''}`}
-          style={{ border: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', fontSize: 11 }}
-          onClick={() => setSection('lifeflow')}
+          className={`mobile-nav-tab ${section === 'lifeflow' ? 'active' : ''}`}
+          onClick={() => navigateTo('lifeflow')}
         >
           <Sparkles size={18} />
           <span>生活流</span>
         </button>
         <button
           type="button"
-          className={`btn-ghost ${section === 'reports' ? 'active' : ''}`}
-          style={{ border: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', fontSize: 11 }}
-          onClick={() => setSection('reports')}
+          className={`mobile-nav-tab ${section === 'reports' ? 'active' : ''}`}
+          onClick={() => navigateTo('reports')}
         >
           <BarChart3 size={18} />
           <span>报表</span>
+        </button>
+        <button
+          type="button"
+          className={`mobile-nav-tab ${section === 'settings' ? 'active' : ''}`}
+          onClick={() => navigateTo('settings')}
+        >
+          <Settings size={18} />
+          <span>设置</span>
         </button>
       </nav>
 

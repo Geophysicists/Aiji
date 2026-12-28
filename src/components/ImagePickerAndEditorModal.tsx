@@ -575,7 +575,7 @@ export const ImagePickerAndEditorModal: React.FC<Props> = ({
           )}
 
           {tab === 'upload' && (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+            <div className="split-2col">
               <div
                 style={{
                   background:

@@ -329,10 +329,10 @@ export const OcrImportModal: React.FC<Props> = ({ onClose }) => {
           )}
 
           {/* Quick paste e-commerce order text */}
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <input
               className="input-field"
-              style={{ flex: 1 }}
+              style={{ flex: '1 1 220px', minWidth: 0 }}
               value={manualPasteText}
               onChange={(e) => setManualPasteText(e.target.value)}
               placeholder="或直接粘贴电商订单文本（例如：Sony SD存储卡 128G ¥189.00 2026-10-18）快速解析..."
@@ -347,8 +347,10 @@ export const OcrImportModal: React.FC<Props> = ({ onClose }) => {
             <div
               style={{
                 display: 'flex',
+                flexWrap: 'wrap',
                 justifyContent: 'space-between',
                 alignItems: 'center',
+                gap: 6,
                 marginBottom: 10,
               }}
             >
@@ -358,7 +360,7 @@ export const OcrImportModal: React.FC<Props> = ({ onClose }) => {
               {staged.length > 0 && (
                 <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                   <AlertCircle size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-                  待确认条目并非永久草稿，核对无误后请点击右侧确认入库
+                  核对实付价与日期无误后请点击确认入库
                 </span>
               )}
             </div>
@@ -366,7 +368,7 @@ export const OcrImportModal: React.FC<Props> = ({ onClose }) => {
             {staged.length === 0 ? (
               <div
                 style={{
-                  padding: '36px 16px',
+                  padding: '32px 16px',
                   textAlign: 'center',
                   color: 'var(--text-muted)',
                   border: '1px solid var(--border-subtle)',
@@ -380,16 +382,10 @@ export const OcrImportModal: React.FC<Props> = ({ onClose }) => {
                 {staged.map((it) => (
                   <div
                     key={it.tempId}
-                    className="surface-card"
-                    style={{
-                      padding: '12px 14px',
-                      display: 'grid',
-                      gridTemplateColumns: 'minmax(180px, 2fr) 120px 145px 130px auto',
-                      gap: 10,
-                      alignItems: 'center',
-                    }}
+                    className="surface-card ocr-staged-grid"
+                    style={{ padding: '12px 14px' }}
                   >
-                    <div>
+                    <div className="ocr-col-full">
                       <input
                         className="input-field"
                         style={{ width: '100%', fontWeight: 600 }}
@@ -448,7 +444,7 @@ export const OcrImportModal: React.FC<Props> = ({ onClose }) => {
                       ))}
                     </select>
 
-                    <div style={{ display: 'flex', gap: 6 }}>
+                    <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
                       <button
                         type="button"
                         className="btn btn-sm btn-primary"

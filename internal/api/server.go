@@ -51,7 +51,7 @@ func NewServer(store *db.Store, authMgr *auth.Manager, cfg Config) *Server {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// Multi-end CORS headers (Web, WeChat Mini Program, React Native / Flutter App)
+	// Multi-end CORS headers (Web, WeChat Mini Program, Native Mobile Clients)
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Client-Platform")

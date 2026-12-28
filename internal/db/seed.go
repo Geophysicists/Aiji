@@ -226,7 +226,7 @@ func BuildStarterSeedBundle() models.PersistedBundle {
 			{ID: 403, SourceType: "subscription", SourceID: 201, EventType: "renewal", Enabled: true, DaysBefore: 3, ReminderTime: "09:00", CreatedAt: now - dayMs*60, UpdatedAt: now},
 		},
 		ValueRecords: []models.ValueRecord{
-			{ID: 501, BillType: "支出", Amount: 168, Type: "gui", Category: "书籍学习", Tags: []string{"架构", "深度学习"}, Note: "购入两本专业技术原版书", CreatedAt: now - 3600000*6},
+			{ID: 501, BillType: "支出", Amount: 168, Type: "gui", Category: "书籍学习", Tags: []string{"架构", "深度学习"}, Note: "购入两本系统架构技术专著", CreatedAt: now - 3600000*6},
 			{ID: 502, BillType: "支出", Amount: 46.5, Type: "xu", Category: "餐饮三餐", Tags: []string{"工作日午餐"}, Note: "轻食沙拉与黑咖啡", CreatedAt: now - 3600000*26},
 			{ID: 503, BillType: "支出", Amount: 129, Type: "fou", Category: "冲动网购", Tags: []string{"直播间凑单"}, Note: "深夜刷直播买的桌面摆件", CreatedAt: now - dayMs*3},
 			{ID: 504, BillType: "支出", Amount: 3200, Type: "xu", Category: "居住房租", Tags: []string{"固定开支"}, Note: "本月公寓租金与水电分摊", CreatedAt: now - dayMs*8},

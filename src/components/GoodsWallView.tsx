@@ -214,12 +214,12 @@ export const GoodsWallView: React.FC<Props> = ({
           )}
           <input
             className="input-field"
-            style={{ fontWeight: 600, minWidth: 230 }}
+            style={{ fontWeight: 600, flex: '1 1 180px', minWidth: 0 }}
             value={config.title}
             onChange={(e) => persist({ ...config, title: e.target.value })}
-            placeholder="给收藏起个名字..."
+            placeholder="给收藏展墙起个名字..."
           />
-          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+          <div className="chip-scroll-bar">
             {WALL_STYLES.map((ws) => (
               <button
                 key={ws.id}
@@ -345,31 +345,19 @@ export const GoodsWallView: React.FC<Props> = ({
         onClick={() => setSelectedId(null)}
       >
         {/* Exhibition Header Watermark */}
-        <div
-          style={{
-            position: 'absolute',
-            top: 22,
-            left: 28,
-            right: 28,
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'flex-start',
-            pointerEvents: 'none',
-            zIndex: 1,
-          }}
-        >
-          <div>
-            <h3 className="serif" style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>
+        <div className="wall-header-watermark">
+          <div style={{ minWidth: 0 }}>
+            <h3 className="serif" style={{ margin: 0, fontSize: 21, fontWeight: 700 }}>
               {config.title}
             </h3>
             <div style={{ fontSize: 12, opacity: 0.68, marginTop: 2 }} className="tabular">
-              收录 {items.length} 件心爱之物
+              收录 {items.length} 件精选器物
               {config.showPrices
                 ? ` · 入手总额 ${formatMoney(totalPurchaseAmount, settings.baseCurrency)}`
                 : ''}
             </div>
           </div>
-          <div style={{ fontSize: 11.5, opacity: 0.55, fontWeight: 600 }}>
+          <div style={{ fontSize: 11.5, opacity: 0.55, fontWeight: 600, flexShrink: 0 }}>
             Ai 记 · 置物展览馆
           </div>
         </div>
@@ -434,14 +422,14 @@ export const GoodsWallView: React.FC<Props> = ({
         <div
           style={{
             position: 'absolute',
-            bottom: 14,
-            right: 24,
+            bottom: 12,
+            right: 18,
             fontSize: 11,
             opacity: 0.45,
             pointerEvents: 'none',
           }}
         >
-          物有所归，时有所记 · {todayISO()}
+          心中有数，岁月有记 · {todayISO()}
         </div>
       </div>
 

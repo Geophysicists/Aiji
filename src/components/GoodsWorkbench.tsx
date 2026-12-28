@@ -301,17 +301,8 @@ export const GoodsWorkbench: React.FC<Props> = ({ onOpenOcrModal, initialWallMod
       </div>
 
       {/* Category Quick Bar + Receipt Share */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 10,
-          marginBottom: 12,
-          flexWrap: 'wrap',
-        }}
-      >
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+      <div className="action-toolbar-row">
+        <div className="chip-scroll-bar">
           <button
             type="button"
             className={`pill-chip ${categoryFilter === 'all' ? 'active' : ''}`}
@@ -341,7 +332,7 @@ export const GoodsWorkbench: React.FC<Props> = ({ onOpenOcrModal, initialWallMod
           </button>
         </div>
 
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {categoryFilter !== 'all' && filteredGoods.length >= 2 && (
             <button
               type="button"
@@ -354,7 +345,7 @@ export const GoodsWorkbench: React.FC<Props> = ({ onOpenOcrModal, initialWallMod
                 })
               }
             >
-              <Receipt size={13} /> 生成分类收藏长小票
+              <Receipt size={13} /> 分类收藏长小票
             </button>
           )}
           <button type="button" className="btn btn-sm" onClick={onOpenOcrModal}>
@@ -573,7 +564,7 @@ export const GoodsWorkbench: React.FC<Props> = ({ onOpenOcrModal, initialWallMod
             const catTitle = categoryMap.get(item.categoryId) || '未分类';
             return (
               <div key={item.id} className="goods-list-row">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0, flex: 1 }}>
+                <div className="goods-row-main">
                   {settings.showGoodsIcon && (
                     <div
                       className="goods-thumb"
@@ -585,7 +576,7 @@ export const GoodsWorkbench: React.FC<Props> = ({ onOpenOcrModal, initialWallMod
                   )}
 
                   <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                       <button
                         type="button"
                         onClick={() => setEditingGoods(item)}
@@ -596,6 +587,7 @@ export const GoodsWorkbench: React.FC<Props> = ({ onOpenOcrModal, initialWallMod
                           fontWeight: 650,
                           fontSize: 15,
                           textAlign: 'left',
+                          wordBreak: 'break-word',
                         }}
                         title="点击名称进入编辑"
                       >
@@ -626,7 +618,7 @@ export const GoodsWorkbench: React.FC<Props> = ({ onOpenOcrModal, initialWallMod
                       style={{
                         display: 'flex',
                         flexWrap: 'wrap',
-                        gap: 12,
+                        gap: '4px 10px',
                         fontSize: 12.5,
                         color: 'var(--text-secondary)',
                         marginTop: 4,
@@ -653,25 +645,9 @@ export const GoodsWorkbench: React.FC<Props> = ({ onOpenOcrModal, initialWallMod
                   </div>
                 </div>
 
-                {/* Right Cost & Quick Actions */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexShrink: 0 }}>
-                  {item.useCount != null && (
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => setUsageModalGoods(item)}
-                      title="点击记录使用次数或查看历史"
-                    >
-                      <Hash size={12} />
-                      <span className="tabular">
-                        {item.useCount}次
-                        {m.remainingUses != null ? ` (剩${m.remainingUses})` : ''} ·{' '}
-                        {formatMoney(m.perUseCost || 0, item.currency)}/次
-                      </span>
-                    </button>
-                  )}
-
-                  <div style={{ textAlign: 'right' }} className="tabular">
+                {/* Right / Mobile Bottom Cost & Quick Actions */}
+                <div className="goods-row-aside">
+                  <div className="goods-row-price tabular">
                     <div style={{ fontWeight: 700, fontSize: 15.5 }}>
                       {formatMoney(m.displayNetCost, item.currency)}
                     </div>
@@ -685,7 +661,22 @@ export const GoodsWorkbench: React.FC<Props> = ({ onOpenOcrModal, initialWallMod
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <div className="goods-row-actions">
+                    {item.useCount != null && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => setUsageModalGoods(item)}
+                        title="点击记录使用次数或查看历史"
+                      >
+                        <Hash size={12} />
+                        <span className="tabular">
+                          {item.useCount}次
+                          {m.remainingUses != null ? `(剩${m.remainingUses})` : ''} ·{' '}
+                          {formatMoney(m.perUseCost || 0, item.currency)}/次
+                        </span>
+                      </button>
+                    )}
                     {sortKey === 'custom' && (
                       <>
                         <button

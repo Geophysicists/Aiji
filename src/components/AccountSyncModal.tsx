@@ -71,10 +71,7 @@ export const AccountSyncModal: React.FC<Props> = ({ onClose }) => {
           </button>
         </div>
 
-        <div
-          className="modal-body"
-          style={{ display: 'grid', gridTemplateColumns: '1fr 1.05fr', gap: 22 }}
-        >
+        <div className="modal-body split-2col">
           {/* Left: Current DB Engine & Multi-End API Endpoints */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div className="surface-card" style={{ background: 'var(--bg-subtle)' }}>

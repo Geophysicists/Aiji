@@ -235,9 +235,10 @@ export const ShareCardStudioModal: React.FC<Props> = ({
             alignItems: 'center',
             fontSize: 11,
             color: pal.sub,
+            gap: 8,
           }}
         >
-          <span>Ai 记 (Aiji) · 物有所归，时有所记</span>
+          <span>Ai 记 (Aiji) · 心中有数，岁月有记</span>
           <span className="tabular">{todayISO()}</span>
         </div>
       </div>
@@ -515,15 +516,12 @@ export const ShareCardStudioModal: React.FC<Props> = ({
           </button>
         </div>
 
-        <div
-          className="modal-body"
-          style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 300px', gap: 24 }}
-        >
+        <div className="modal-body split-main-right">
           <div
             style={{
               background: 'var(--bg-subtle)',
               borderRadius: 16,
-              padding: '28px 16px',
+              padding: '20px 12px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',

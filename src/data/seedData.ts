@@ -488,7 +488,7 @@ export const SAMPLE_VALUE_RECORDS: ValueRecord[] = [
     type: 'gui',
     category: '书籍学习',
     tags: ['系统架构', '深度学习'],
-    note: '购入两本专业技术原版书，周末精读做了三页笔记',
+    note: '购入两本系统架构技术专著，周末精读并整理了知识笔记',
     createdAt: now - 3600000 * 6,
   },
   {

@@ -197,13 +197,15 @@ export const SubscriptionsWorkbench: React.FC<Props> = ({ initialCalendarMode = 
     const selectedEvents = calendarOccurrences.get(selectedCalDate) || [];
 
     return (
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 310px', gap: 18 }}>
+      <div className="split-main-right">
         <div className="surface-card">
           <div
             style={{
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 8,
               marginBottom: 14,
             }}
           >
@@ -221,7 +223,7 @@ export const SubscriptionsWorkbench: React.FC<Props> = ({ initialCalendarMode = 
               >
                 <ChevronLeft size={16} />
               </button>
-              <strong style={{ fontSize: 16 }} className="tabular">
+              <strong style={{ fontSize: 15.5 }} className="tabular">
                 {calMonth.year} 年 {calMonth.month + 1} 月
               </strong>
               <button
@@ -256,13 +258,13 @@ export const SubscriptionsWorkbench: React.FC<Props> = ({ initialCalendarMode = 
               display: 'grid',
               gridTemplateColumns: 'repeat(7, 1fr)',
               textAlign: 'center',
-              fontSize: 12,
+              fontSize: 11.5,
               color: 'var(--text-muted)',
               marginBottom: 6,
             }}
           >
-            {['周一', '周二', '周三', '周四', '周五', '周六', '周日'].map((w) => (
-              <div key={w}>{w}</div>
+            {['一', '二', '三', '四', '五', '六', '日'].map((w) => (
+              <div key={w}>周{w}</div>
             ))}
           </div>
 
@@ -284,7 +286,7 @@ export const SubscriptionsWorkbench: React.FC<Props> = ({ initialCalendarMode = 
                     style={{
                       display: 'flex',
                       justifyContent: 'space-between',
-                      fontSize: 12.5,
+                      fontSize: 12,
                       fontWeight: isToday ? 700 : 500,
                       color: isToday ? 'var(--accent-brand)' : 'inherit',
                     }}
@@ -293,19 +295,22 @@ export const SubscriptionsWorkbench: React.FC<Props> = ({ initialCalendarMode = 
                     <span>{c.day}</span>
                     {isToday && <span style={{ fontSize: 10 }}>今</span>}
                   </div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3 }}>
-                    {evs.slice(0, 4).map((ev, i) => (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
+                    {evs.slice(0, 3).map((ev, i) => (
                       <img
                         key={i}
                         src={resolveIconUrl(ev.sub.iconName)}
                         alt={ev.sub.name}
                         title={`${ev.sub.name} (${ev.tag})`}
-                        style={{ width: 20, height: 20, borderRadius: 4, objectFit: 'contain' }}
+                        style={{ width: 17, height: 17, borderRadius: 4, objectFit: 'contain' }}
                       />
                     ))}
                   </div>
                   {evs.length > 0 && (
-                    <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                    <span
+                      className="calendar-count-label"
+                      style={{ fontSize: 10.5, color: 'var(--text-muted)' }}
+                    >
                       {evs.length} 项账期
                     </span>
                   )}
@@ -405,17 +410,8 @@ export const SubscriptionsWorkbench: React.FC<Props> = ({ initialCalendarMode = 
       </div>
 
       {/* Category & View Switcher */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: 10,
-          marginBottom: 14,
-        }}
-      >
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+      <div className="action-toolbar-row">
+        <div className="chip-scroll-bar">
           <button
             type="button"
             className={`pill-chip ${catFilter === 'all' ? 'active' : ''}`}
@@ -444,7 +440,7 @@ export const SubscriptionsWorkbench: React.FC<Props> = ({ initialCalendarMode = 
             className="btn btn-sm btn-ghost"
             onClick={() => setShowCatManager(true)}
           >
-            <FolderCog size={13} /> 管理订阅分类
+            <FolderCog size={13} /> 管理分类
           </button>
         </div>
 
@@ -467,7 +463,7 @@ export const SubscriptionsWorkbench: React.FC<Props> = ({ initialCalendarMode = 
                 })
               }
             >
-              <Receipt size={13} /> 生成数字生活长小票
+              <Receipt size={13} /> 数字生活长小票
             </button>
           )}
           <div className="segmented-bar">
@@ -476,14 +472,14 @@ export const SubscriptionsWorkbench: React.FC<Props> = ({ initialCalendarMode = 
               className={`segmented-tab ${subView === 'list' ? 'active' : ''}`}
               onClick={() => setSubView('list')}
             >
-              <List size={14} /> 订阅列表
+              <List size={14} /> 列表
             </button>
             <button
               type="button"
               className={`segmented-tab ${subView === 'calendar' ? 'active' : ''}`}
               onClick={() => setSubView('calendar')}
             >
-              <CalendarIcon size={14} /> 订阅日历
+              <CalendarIcon size={14} /> 日历
             </button>
           </div>
           <button
@@ -491,7 +487,7 @@ export const SubscriptionsWorkbench: React.FC<Props> = ({ initialCalendarMode = 
             className="btn btn-sm btn-primary"
             onClick={() => setEditingSub('new')}
           >
-            <Plus size={14} /> 新增订阅 / 买断
+            <Plus size={14} /> 新增订阅
           </button>
         </div>
       </div>
@@ -533,7 +529,7 @@ export const SubscriptionsWorkbench: React.FC<Props> = ({ initialCalendarMode = 
               </div>
             </div>
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              提示：应用内暂停或取消仅停止记录与提醒，真正退订请前往原支付平台关闭代扣。
+              提示：此处暂停或取消仅更新账本统计与提醒，解除自动扣费请前往原支付渠道操作。
             </div>
           </div>
 
@@ -558,7 +554,7 @@ export const SubscriptionsWorkbench: React.FC<Props> = ({ initialCalendarMode = 
 
                 return (
                   <div key={sub.id} className="goods-list-row">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0, flex: 1 }}>
+                    <div className="goods-row-main">
                       <div
                         className="goods-thumb"
                         style={{ cursor: 'pointer' }}
@@ -566,10 +562,10 @@ export const SubscriptionsWorkbench: React.FC<Props> = ({ initialCalendarMode = 
                       >
                         <img src={resolveIconUrl(sub.iconName)} alt={sub.name} />
                       </div>
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                           <strong
-                            style={{ fontSize: 15, cursor: 'pointer' }}
+                            style={{ fontSize: 15, cursor: 'pointer', wordBreak: 'break-word' }}
                             onClick={() => setEditingSub(sub)}
                           >
                             {sub.name}
@@ -607,7 +603,7 @@ export const SubscriptionsWorkbench: React.FC<Props> = ({ initialCalendarMode = 
                           style={{
                             display: 'flex',
                             flexWrap: 'wrap',
-                            gap: 12,
+                            gap: '4px 10px',
                             fontSize: 12.5,
                             color: 'var(--text-secondary)',
                             marginTop: 4,
@@ -628,8 +624,8 @@ export const SubscriptionsWorkbench: React.FC<Props> = ({ initialCalendarMode = 
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexShrink: 0 }}>
-                      <div style={{ textAlign: 'right' }} className="tabular">
+                    <div className="goods-row-aside">
+                      <div className="goods-row-price tabular">
                         <div style={{ fontWeight: 700, fontSize: 15.5 }}>
                           {formatMoney(sub.billingAmount, sub.currency)}
                           <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-muted)' }}>
@@ -644,7 +640,7 @@ export const SubscriptionsWorkbench: React.FC<Props> = ({ initialCalendarMode = 
                         )}
                       </div>
 
-                      <div style={{ display: 'flex', gap: 6 }}>
+                      <div className="goods-row-actions">
                         <button
                           type="button"
                           className="btn btn-sm"
@@ -876,7 +872,7 @@ const SubscriptionEditorModal: React.FC<{
         </div>
 
         <form onSubmit={handleSubmit} className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
+          <div className="editor-hero-row">
             <button
               type="button"
               onClick={() => setShowIconPicker(true)}
@@ -909,7 +905,7 @@ const SubscriptionEditorModal: React.FC<{
                   className="input-field"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="例如：ChatGPT Plus、iCloud+、Things 3"
+                  placeholder="例如：ChatGPT Plus、云存储套餐、Things 3"
                   required
                 />
               </div>
@@ -957,7 +953,7 @@ const SubscriptionEditorModal: React.FC<{
                   step="0.01"
                   min="0"
                   className="input-field tabular"
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, minWidth: 0 }}
                   value={billingAmount}
                   onChange={(e) => setBillingAmount(e.target.value)}
                   placeholder="例如季付60填60，周期选每3个月"
@@ -993,7 +989,7 @@ const SubscriptionEditorModal: React.FC<{
                   />
                   <select
                     className="select-field"
-                    style={{ flex: 1 }}
+                    style={{ flex: 1, minWidth: 0 }}
                     value={cycleUnit}
                     onChange={(e) => setCycleUnit(e.target.value as SubscriptionCycleUnit)}
                   >
@@ -1137,12 +1133,12 @@ const SubscriptionEditorModal: React.FC<{
                 className="input-field"
                 value={remarks}
                 onChange={(e) => setRemarks(e.target.value)}
-                placeholder="如扣款渠道、家庭车拼车情况、退订路径说明..."
+                placeholder="如扣款渠道、家庭共享情况、退订路径说明..."
               />
             </div>
           </div>
 
-          <div className="modal-footer" style={{ margin: '0 -22px -20px' }}>
+          <div className="modal-footer modal-form-footer">
             <button type="button" className="btn" onClick={onClose}>
               取消
             </button>
@@ -1281,7 +1277,7 @@ const SubscriptionBillsModal: React.FC<{
             />
             <input
               className="input-field"
-              style={{ flex: 1, minWidth: 160 }}
+              style={{ flex: '1 1 160px', minWidth: 0 }}
               value={remarks}
               onChange={(e) => setRemarks(e.target.value)}
               placeholder="备注说明（注意勿与初始累计重复）"
@@ -1291,7 +1287,7 @@ const SubscriptionBillsModal: React.FC<{
             </button>
           </form>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 16 }}>
+          <div className="split-bills-layout">
             <div>
               <div style={{ fontWeight: 600, marginBottom: 8 }}>逐笔账单与退款明细</div>
               {payments.length === 0 ? (
@@ -1303,14 +1299,11 @@ const SubscriptionBillsModal: React.FC<{
                   {payments.map((p) => (
                     <div
                       key={p.id}
+                      className="timeline-row"
                       style={{
                         padding: '10px 12px',
                         borderRadius: 10,
                         border: '1px solid var(--border-subtle)',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        gap: 10,
                       }}
                     >
                       <div>

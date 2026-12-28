@@ -31,17 +31,17 @@ interface Props {
 }
 
 const AI_PERSONA_LABS = [
-  { id: 'soul', title: '灵魂画像', desc: '综合资产、订阅与账本数据，绘制你的长期消费人格画像。' },
-  { id: 'paradox', title: '决策矛盾体', desc: '分析同类商品购买与冷静池行为，识别矛盾消费模式。' },
-  { id: 'risk', title: '风险预警', desc: '审视“否”类开支、持续订阅负担与现金流风险信号。' },
-  { id: 'philosophy', title: '设备持有哲学', desc: '分析主力设备购买、服役天数与退役回血的价值取向。' },
-  { id: 'migration', title: '技术移民轨迹', desc: '从数码与软件栈记录推测你的工具生态迁移与迭代趋势。' },
-  { id: 'space', title: '空间管理特征', desc: '分析物品密度、退役率与购入节奏，推测物理空间负荷。' },
-  { id: 'emotion', title: '情感投射对象', desc: '基于高频使用与收藏器物，解读你的精神锚点与生活重心。' },
-  { id: 'upgrade', title: '即将触发的升级点', desc: '结合服役年限、质保到期与次卡余量，预测近期更换窗口。' },
-  { id: 'gap', title: '潜在生态缺口', desc: '发现工作与生活场景中被忽视的效率或健康投入短板。' },
-  { id: 'game', title: '娱乐与心流解码', desc: '结合娱乐订阅、时间切片与心情记录，评估休息质量。' },
-  { id: 'forecast', title: '未来消费预测', desc: '综合种草清单、未来30天续费与习惯给出下月预算建议。' },
+  { id: 'soul', title: '消费人格画像', desc: '综合资产、订阅与账本数据，绘制你的长期持有与消费特征。' },
+  { id: 'paradox', title: '决策一致性诊断', desc: '对照日常开销与冷静池行为，识别潜在的冲动消费反差。' },
+  { id: 'risk', title: '现金流与订阅预警', desc: '审视“耗”类开支占比、周期订阅负担与现金流健康信号。' },
+  { id: 'philosophy', title: '器物长期持有策略', desc: '分析主力设备购入、陪伴天数与退役回血的闭环效率。' },
+  { id: 'migration', title: '数字工具栈演进', desc: '从硬件与软件订阅结构洞察你的工作流迁移与协同趋势。' },
+  { id: 'space', title: '持有密度与断舍离', desc: '评估在役与退役代谢节奏，发现可精简的低频闲置器物。' },
+  { id: 'emotion', title: '高频陪伴核心器物', desc: '基于打卡频次与收藏偏好，定位真正提升幸福感的生活锚点。' },
+  { id: 'upgrade', title: '质保与换新窗口', desc: '结合服役年限、质保到期与次卡余量，预判近期维护节点。' },
+  { id: 'gap', title: '生活投入均衡度', desc: '排查工作生产力与身心健康基础设施之间的投入平衡。' },
+  { id: 'game', title: '时间精力心流评估', desc: '结合娱乐订阅、时间切片与心境记录，评估恢复质量。' },
+  { id: 'forecast', title: '下月预算与续费预测', desc: '综合种草心愿单、未来30天续费账期给出下月预算建议。' },
 ];
 
 const CHART_COLORS = ['#21201D', '#C84B31', '#2B7A62', '#2463A6', '#C57B1C', '#6D685F', '#0F766E', '#8C5A3C'];
@@ -299,13 +299,13 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
           settings.baseCurrency
         )}）与 ${activeSubscriptions.length} 项数字工具。你的核心预算高度聚焦在高频生产力与生活品质器物上，且通过购物冷静池累计拦截了 ¥${savedMoney} 的冲动支出，“物尽其用”指数表现优异。`;
       case 'paradox':
-        return `一方面你在小额日常支出中保持克制（近期“归”类价值投资占比 ${ledgerStats.guiPct}%），另一方面在面对深夜限时折扣或桌面外设升级时容易触发上头信号。建议对单价 > ¥1000 的数码外设统一执行 72 小时冷静池制度。`;
+        return `一方面你在日常支出中保持理性（近期“值”类长期投资占比 ${ledgerStats.guiPct}%），另一方面在面对深夜限时促销或外设升级时容易产生心动信号。建议对单价 > ¥1000 的非刚需装备统一执行 72 小时冷静池观察。`;
       case 'risk':
         return ledgerStats.fouPct > 20
-          ? `预警：近期“否（冲动浪费）”类支出占比达 ${ledgerStats.fouPct}%，建议下次付款前多问一句“这真的是我需要的吗？”。同时当前有 ${activeSubCount} 项活跃周期订阅，建议每季度核查一次自动续费开关。`
-          : `稳健：近期“否”类浪费支出仅占 ${ledgerStats.fouPct}%，现金流结余健康；${activeSubCount} 项周期订阅与 ${lifetimeCount} 项永久买断软件搭配合理，未见明显隐形扣费黑洞。`;
+          ? `预警：近期“耗（冲动消耗）”类支出占比达 ${ledgerStats.fouPct}%，建议付款前先放入冷静池缓冲。同时当前有 ${activeSubCount} 项活跃周期订阅，建议按季核查一次自动续费状态。`
+          : `稳健：近期“耗”类冲动支出仅占 ${ledgerStats.fouPct}%，现金流结余健康；${activeSubCount} 项周期订阅与 ${lifetimeCount} 项永久买断软件搭配合理，未见明显隐形扣费负担。`;
       case 'philosophy':
-        return `你倾向于“买少、买好、用久 + 二手回血”的闭环持有策略。目前已通过退役转售回收 ${formatMoney(
+        return `你倾向于“买少、买精、高频使用 + 二手回血”的闭环持有策略。目前已通过退役转售回收 ${formatMoney(
           assetStats.totalResaleRecovered,
           settings.baseCurrency
         )}${
@@ -320,27 +320,27 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
         return `从你的硬件与订阅栈（含 ${activeSubscriptions
           .slice(0, 3)
           .map((s) => s.name)
-          .join('、')}）可以看出明显向「云端协同 + AI 辅助创作 + 轻量化移动办公」演进的技术迁移轨迹，永久买断与核心 AI 订阅并重。`;
+          .join('、')}）可以看出向「云端协同 + AI 辅助创作 + 轻量化移动办公」演进的工具栈特征，永久买断与核心 AI 订阅并重。`;
       case 'space':
         return `在役物品 ${
           activeGoods.filter((g) => !g.retirementDate).length
         } 件，退役归档 ${
           activeGoods.filter((g) => Boolean(g.retirementDate)).length
-        } 件。空间代谢率良性，建议对超过 90 天未增加使用次数的物件贴上「待断舍离」标签。`;
+        } 件。空间代谢率良性，建议对超过 90 天未增加使用次数的物件评估二手流转或断舍离。`;
       case 'emotion':
-        return `收藏夹中占比最高的是「${
+        return `当前资产占比最高的是「${
           assetStats.categorySlices[0]?.title || '核心器物'
-        }」。器物对你的意义不仅是工具，更是秩序感与专注心流的触发器。`;
+        }」。器物对你的意义不仅是工具，更是秩序感与专注心流的日常支点。`;
       case 'upgrade':
         return assetStats.expiringWarranty.length > 0
           ? `近期需留意：${assetStats.expiringWarranty
               .map((e) => `「${e.item.name}」（距到期/过保 ${e.m.warrantyDaysLeft} 天）`)
               .join('、')}，建议提前检查设备状态或使用完剩余次卡额度。`
-          : `当前所有在役设备质保充裕，未来 60 天内无迫切硬件升级窗口，可安心享受现有装备。`;
+          : `当前所有在役设备质保充裕，未来 60 天内无迫切硬件换新窗口，可安心享用现有装备。`;
       case 'gap':
-        return `生产力硬件配置已非常完备，可适当关注人体工学、睡眠恢复与定期体检等“身心基础设施”类的「归」属性投入。`;
+        return `生产力硬件配置已相当完备，可适当关注人体工学、睡眠恢复与定期运动等“身心基础设施”类的「值」属性投入。`;
       case 'game':
-        return `时间切片记录中，滋养成长的“归”类时段与休息恢复相辅相成。减少睡前无意识刷短视频的“否”类碎片时间，能显著提升次日心流质量。`;
+        return `时间切片记录中，专注成长的“值”类时段与必要恢复相辅相成。减少睡前无意识刷屏的“耗”类碎片时间，能显著提升次日专注心流。`;
       default:
         return `结合当前冷静池待定心愿与未来 30 天订阅账期${
           topGood
@@ -439,19 +439,29 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
       });
     });
 
+    const valueTypeLabel: Record<string, string> = {
+      gui: '值·长期投资',
+      xu: '需·日常刚需',
+      fou: '耗·冲动消耗',
+      core: '主·核心主业',
+      sleep: '复·被动复利',
+      luck: '偶·偶然所得',
+      later: '待·待定复盘',
+    };
+
     valueRecords.forEach((v) => {
       rows.push({
         key: `ledger:${v.id}`,
         module: 'ledger',
         title: `[${v.billType}] ${v.category}`,
-        subtitle: `¥${v.amount} · 定性:${v.type}`,
+        subtitle: `¥${v.amount} · ${valueTypeLabel[v.type] || v.type}`,
         dateStr: new Date(v.createdAt).toISOString().slice(0, 10),
         payload: {
           type: '价值账本',
           billType: v.billType,
           category: v.category,
           amount: v.amount,
-          philosophy: v.type,
+          valueCategory: valueTypeLabel[v.type] || v.type,
           date: new Date(v.createdAt).toISOString().slice(0, 10),
           ...(includePrivateNotes && v.note ? { note: v.note } : {}),
         },
@@ -501,19 +511,19 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
         key: `time:${t.id}`,
         module: 'time',
         title: `${t.tags.join('/')} (${t.durationMinutes}分钟)`,
-        subtitle: `定性:${t.categoryType}`,
+        subtitle: `${valueTypeLabel[t.categoryType] || t.categoryType}`,
         dateStr: new Date(t.createdAt).toISOString().slice(0, 10),
         payload: {
           type: '时间切片',
           durationMinutes: t.durationMinutes,
-          philosophy: t.categoryType,
+          valueCategory: valueTypeLabel[t.categoryType] || t.categoryType,
           tags: t.tags,
           ...(includePrivateNotes && t.note ? { note: t.note } : {}),
         },
       });
     });
 
-    // Shredded moods are strictly excluded from AI selection per privacy specification
+    // Sealed moods are strictly excluded from AI selection
     moodLogs
       .filter((m) => !m.isShredded)
       .forEach((m) => {
@@ -605,10 +615,10 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
     }
 
     if (ledgerSel.length > 0) {
-      const fouItems = ledgerSel.filter((l) => l.philosophy === 'fou');
-      const guiItems = ledgerSel.filter((l) => l.philosophy === 'gui');
+      const fouItems = ledgerSel.filter((l) => String(l.valueCategory || '').startsWith('耗'));
+      const guiItems = ledgerSel.filter((l) => String(l.valueCategory || '').startsWith('值'));
       lines.push(
-        `3. **价值账本结构**：勾选账目中包含 ${guiItems.length} 笔「归（长期投资）」与 ${fouItems.length} 笔「否（冲动消耗）」。建议对单笔 > ¥100 的非刚需开支先投入购物冷静池缓冲 24 小时。`
+        `3. **价值账本结构**：勾选账目中包含 ${guiItems.length} 笔「值（长期投资）」与 ${fouItems.length} 笔「耗（冲动消耗）」。建议对单笔 > ¥100 的非刚需开支先投入购物冷静池缓冲 24 小时。`
       );
     }
 
@@ -854,7 +864,7 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
             className={`segmented-tab ${tab === 'overview' ? 'active' : ''}`}
             onClick={() => setTab('overview')}
           >
-            <Compass size={14} /> 概览 & AI 灵魂画像
+            <Compass size={14} /> 概览 & 消费洞察
           </button>
           <button
             type="button"
@@ -884,11 +894,11 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
           className="btn btn-sm btn-primary"
           onClick={() => setTab('ai_chat')}
         >
-          <MessageSquare size={14} /> 开启自选数据 AI 深度复盘
+          <MessageSquare size={14} /> 自选数据 AI 深度复盘
         </button>
       </div>
 
-      {/* TAB 1: OVERVIEW & 11 AI PERSONA LABS */}
+      {/* TAB 1: OVERVIEW & 11 AI INSIGHT LABS */}
       {tab === 'overview' && (
         <>
           <div className="summary-strip" style={{ marginBottom: 0 }}>
@@ -903,18 +913,18 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
               </span>
             </div>
             <div className="stat-card">
-              <span className="stat-label">近30天账本“归”类价值投资率</span>
+              <span className="stat-label">近30天账本“值”类长期投资率</span>
               <span className="stat-value tabular" style={{ color: 'var(--color-gui)' }}>
                 {ledgerStats.guiPct}%
               </span>
               <span className="stat-sub tabular">
-                近30天支出 {formatMoney(ledgerStats.expTotal, 'CNY')} · “否”占 {ledgerStats.fouPct}%
+                近30天支出 {formatMoney(ledgerStats.expTotal, 'CNY')} · “耗”占 {ledgerStats.fouPct}%
               </span>
             </div>
             <div className="stat-card">
               <span className="stat-label">每周复盘三问</span>
               <span style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.5 }}>
-                哪些器物每天在用？哪些订阅已不再需要？哪些时间和支出带来了真实成长？
+                哪些器物每天高频使用？哪些订阅已不再需要？哪些时间和开支带来了长期复利？
               </span>
             </div>
           </div>
@@ -924,7 +934,7 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
               <div>
                 <h3 style={{ margin: 0, fontSize: 16 }}>
                   <Sparkles size={16} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-                  11 项 AI 消费灵魂画像实验室
+                  11 项 AI 量化消费洞察实验室
                 </h3>
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
                   点击任意维度卡片，基于当前工作台实时数据生成深度诊断切片
@@ -935,7 +945,7 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(195px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
                 gap: 10,
                 marginBottom: 16,
               }}
@@ -969,7 +979,7 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
 
             <div
               style={{
-                padding: '16px 20px',
+                padding: '15px 18px',
                 borderRadius: 14,
                 background: 'var(--bg-subtle)',
                 border: '1px solid var(--border-strong)',
@@ -978,7 +988,7 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
               <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>
                 实时诊断报告 · {AI_PERSONA_LABS.find((l) => l.id === selectedLabId)?.title}
               </div>
-              <div style={{ fontSize: 14.5, lineHeight: 1.7 }}>{labReportText}</div>
+              <div style={{ fontSize: 14, lineHeight: 1.7 }}>{labReportText}</div>
             </div>
           </div>
         </>
@@ -987,7 +997,7 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
       {/* TAB 2: ASSET REPORT */}
       {tab === 'asset' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1.25fr 1fr', gap: 18 }}>
+          <div className="split-2col">
             <div className="surface-card">
               <h3 style={{ margin: '0 0 12px', fontSize: 15.5 }}>
                 <TrendingUp size={15} style={{ verticalAlign: 'middle', marginRight: 6 }} />
@@ -1002,29 +1012,27 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 18 }}>
+          <div className="split-2col">
             <div className="surface-card">
               <h3 style={{ margin: '0 0 12px', fontSize: 15.5 }}>日均价排行（摊销成本从高到低）</h3>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {assetStats.byDailyDesc.slice(0, 7).map((e, idx) => (
                   <div
                     key={e.item.id}
+                    className="timeline-row tabular"
                     style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
                       padding: '8px 10px',
                       borderRadius: 8,
                       background: 'var(--bg-subtle)',
                     }}
-                    className="tabular"
                   >
-                    <span>
+                    <span style={{ minWidth: 0 }}>
                       <strong>#{idx + 1}</strong> {e.item.name}{' '}
                       <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                         (陪伴 {e.m.companionDays} 天)
                       </span>
                     </span>
-                    <strong>{formatMoney(e.dailyBase, settings.baseCurrency)} / 天</strong>
+                    <strong style={{ flexShrink: 0 }}>{formatMoney(e.dailyBase, settings.baseCurrency)} / 天</strong>
                   </div>
                 ))}
               </div>
@@ -1042,19 +1050,17 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
                   {assetStats.byPerUseAsc.map((e, idx) => (
                     <div
                       key={e.item.id}
+                      className="timeline-row tabular"
                       style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
                         padding: '8px 10px',
                         borderRadius: 8,
                         background: 'var(--bg-subtle)',
                       }}
-                      className="tabular"
                     >
-                      <span>
+                      <span style={{ minWidth: 0 }}>
                         <strong>#{idx + 1}</strong> {e.item.name} ({e.item.useCount}次)
                       </span>
-                      <strong style={{ color: 'var(--color-gui)' }}>
+                      <strong style={{ color: 'var(--color-gui)', flexShrink: 0 }}>
                         {formatMoney(e.perUseBase || 0, settings.baseCurrency)} / 次
                       </strong>
                     </div>
@@ -1064,7 +1070,7 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 18 }}>
+          <div className="split-2col">
             <div className="surface-card">
               <h3 style={{ margin: '0 0 12px', fontSize: 15.5 }}>热门标签投入排行</h3>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -1088,8 +1094,8 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
                   {assetStats.expiringWarranty.map((e) => (
                     <div
                       key={e.item.id}
-                      style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}
-                      className="tabular"
+                      className="timeline-row tabular"
+                      style={{ fontSize: 13 }}
                     >
                       <span>{e.item.name} ({e.item.warrantyDate})</span>
                       <span
@@ -1113,7 +1119,7 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
       {/* TAB 3: LEDGER REPORT */}
       {tab === 'ledger' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <div className="segmented-bar">
               {[
                 [30, '近 30 天'],
@@ -1162,10 +1168,10 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 18 }}>
+          <div className="split-2col">
             <div className="surface-card">
               <h3 style={{ margin: '0 0 10px', fontSize: 15.5 }}>
-                消费价值健康度（归 / 需 / 否 分布）
+                消费价值健康度（值 / 需 / 耗 分布）
               </h3>
               <div
                 style={{
@@ -1196,21 +1202,21 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
                   }}
                 />
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }} className="tabular">
-                <span className="badge badge-gui">归 {formatMoney(ledgerStats.guiAmt, 'CNY')}</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 6, fontSize: 13 }} className="tabular">
+                <span className="badge badge-gui">值 {formatMoney(ledgerStats.guiAmt, 'CNY')}</span>
                 <span className="badge badge-xu">需 {formatMoney(ledgerStats.xuAmt, 'CNY')}</span>
-                <span className="badge badge-fou">否 {formatMoney(ledgerStats.fouAmt, 'CNY')}</span>
+                <span className="badge badge-fou">耗 {formatMoney(ledgerStats.fouAmt, 'CNY')}</span>
               </div>
               <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 12, marginBottom: 0 }}>
                 {ledgerStats.fouPct > 20
-                  ? `“否”类支出占比偏高 (${ledgerStats.fouPct}%)。建议下次消费前，多问自己一句：“这真的是我需要的吗？”`
-                  : `消费控制得很棒（“归”占 ${ledgerStats.guiPct}%，“否”仅 ${ledgerStats.fouPct}%），理性消费让生活更自由 ✨`}
+                  ? `“耗”类支出占比偏高 (${ledgerStats.fouPct}%)。建议下次非刚需消费前先放入冷静池观察 24 小时。`
+                  : `消费结构健康（“值”占 ${ledgerStats.guiPct}%，“耗”仅 ${ledgerStats.fouPct}%），长期主义让现金流更从容 ✨`}
               </p>
             </div>
 
             <div className="surface-card">
               <h3 style={{ margin: '0 0 10px', fontSize: 15.5 }}>
-                收入结构稳健度（核 / 睡 / 幸 分布）
+                收入结构稳健度（主 / 复 / 偶 分布）
               </h3>
               <div
                 style={{
@@ -1241,20 +1247,20 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
                   }}
                 />
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }} className="tabular">
-                <span className="badge badge-core">核 {formatMoney(ledgerStats.coreAmt, 'CNY')}</span>
-                <span className="badge badge-sleep">睡 {formatMoney(ledgerStats.sleepAmt, 'CNY')}</span>
-                <span className="badge badge-luck">幸 {formatMoney(ledgerStats.luckAmt, 'CNY')}</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 6, fontSize: 13 }} className="tabular">
+                <span className="badge badge-core">主 {formatMoney(ledgerStats.coreAmt, 'CNY')}</span>
+                <span className="badge badge-sleep">复 {formatMoney(ledgerStats.sleepAmt, 'CNY')}</span>
+                <span className="badge badge-luck">偶 {formatMoney(ledgerStats.luckAmt, 'CNY')}</span>
               </div>
               <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 12, marginBottom: 0 }}>
                 {ledgerStats.luckPct > 35
-                  ? `“幸”类偶然收入占比偏高 (${ledgerStats.luckPct}%)，可留意结构是否过于依赖运气。`
-                  : `收入结构不错，核与睡占主导更稳健 ✨ 目标：守住「核」，养大「睡」，不赌「幸」。`}
+                  ? `“偶”类非经常性收入占比偏高 (${ledgerStats.luckPct}%)，可留意长期现金流稳定性。`
+                  : `收入结构稳健，主业与被动复利占主导 ✨ 原则：筑牢「主」，培育「复」，平常心看待「偶」。`}
               </p>
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 18 }}>
+          <div className="split-2col">
             <div className="surface-card">
               <h3 style={{ margin: '0 0 10px', fontSize: 15.5 }}>支出分类统计</h3>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -1277,13 +1283,13 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
                 {ledgerStats.topExpenses.map((e, idx) => (
                   <div
                     key={e.id}
-                    style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13.5 }}
+                    style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13.5 }}
                     className="tabular"
                   >
-                    <span>
+                    <span style={{ minWidth: 0 }}>
                       #{idx + 1} {e.category} {e.note ? `· ${e.note.slice(0, 18)}` : ''}
                     </span>
-                    <strong>{formatMoney(e.amount, 'CNY')}</strong>
+                    <strong style={{ flexShrink: 0 }}>{formatMoney(e.amount, 'CNY')}</strong>
                   </div>
                 ))}
               </div>
@@ -1294,12 +1300,12 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
 
       {/* TAB 4: AI CONVERSATIONAL DATA REVIEW (8 Data Modules + Privacy Preview) */}
       {tab === 'ai_chat' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(340px, 1fr) 1.15fr', gap: 18 }}>
+        <div className="split-2col">
           {/* Left: 8-Source Data Selector */}
           <div className="surface-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <div>
-                <h3 style={{ margin: 0, fontSize: 15.5 }}>由你决定 AI 可以看到什么</h3>
+                <h3 style={{ margin: 0, fontSize: 15.5 }}>自选参与 AI 复盘的数据范围</h3>
                 <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                   已选 {selectedKeys.length} / 最多 100 条 · 切换模块不会丢失已选记录
                 </div>
@@ -1347,8 +1353,8 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
               </button>
             </div>
 
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <div className="search-input-wrap" style={{ flex: 1 }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <div className="search-input-wrap" style={{ flex: '1 1 160px' }}>
                 <Search size={13} />
                 <input
                   className="input-field"
@@ -1397,7 +1403,7 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
                 checked={includePrivateNotes}
                 onChange={(e) => setIncludePrivateNotes(e.target.checked)}
               />
-              包含备注与心情正文（默认关闭脱敏；已粉碎心情、已删除物品永不参与选择）
+              包含备注与心情正文（默认关闭脱敏；已模糊封存心情与已删除物品永不参与选择）
             </label>
 
             <div
