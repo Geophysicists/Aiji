@@ -96,6 +96,8 @@ func BuildCleanUserBundle(nickname string) models.PersistedBundle {
 		GoodsUsage:             []models.GoodsUsageRecord{},
 		Subscriptions:          []models.SubscriptionItem{},
 		SubscriptionPayments:   []models.SubscriptionPayment{},
+		WealthAccounts:         []models.WealthAccount{},
+		WealthRepayments:       []models.WealthRepaymentRecord{},
 		WallLayouts: map[string]any{
 			"all": map[string]any{
 				"title":      "我的长期主义私藏置物墙",
@@ -108,9 +110,92 @@ func BuildCleanUserBundle(nickname string) models.PersistedBundle {
 	}
 }
 
+func starterWealthSeed(now int64) ([]models.WealthAccount, []models.WealthRepaymentRecord, models.ValueRecord, []models.ReminderRule) {
+	dayMs := int64(86400000)
+	accounts := []models.WealthAccount{
+		{
+			ID: 901, Kind: "investment", Subtype: "基金/ETF", Name: "沪深300与纳指ETF定投组合",
+			Institution: "招商证券", Code: "510300 / 513100", IconName: "basic_15.png",
+			Currency: "CNY", ExchangeRateToCny: 1, Principal: 120000, CurrentValue: 136850,
+			AnnualRate: 8.6, StartDate: daysOffsetISO(-420), Status: "active", SortOrder: 1,
+			Remarks: "每月发薪日自动定投宽基指数，长期复利核心仓位。", CreatedAt: now - dayMs*420, UpdatedAt: now,
+		},
+		{
+			ID: 902, Kind: "investment", Subtype: "活期/货币", Name: "招行朝朝宝应急备用金",
+			Institution: "招商银行", Code: "尾号 6628", IconName: "basic_8.png",
+			Currency: "CNY", ExchangeRateToCny: 1, Principal: 50000, CurrentValue: 51120,
+			AnnualRate: 1.85, MaturityDate: strPtr(daysOffsetISO(25)), StartDate: daysOffsetISO(-365),
+			Status: "active", SortOrder: 2, Remarks: "6 个月生活应急流动性资金池，随取随用。",
+			CreatedAt: now - dayMs*365, UpdatedAt: now,
+		},
+		{
+			ID: 903, Kind: "credit", Subtype: "银行信用卡", Name: "招商银行全币种白金卡",
+			Institution: "招商银行", Code: "尾号 8821", IconName: "basic_12.png",
+			Currency: "CNY", ExchangeRateToCny: 1, CreditLimit: 60000, UsedBalance: 4680,
+			StatementDay: i64Ptr(5), DueDay: i64Ptr(23), Status: "active", SortOrder: 3,
+			Remarks: "日常餐饮、数字订阅与差旅主力信用卡，每月 23 日还款。", CreatedAt: now - dayMs*300, UpdatedAt: now,
+		},
+		{
+			ID: 904, Kind: "loan", Subtype: "房贷按揭", Name: "首套住房商业按揭贷款",
+			Institution: "建设银行", Code: "LPR-30BP", IconName: "furniture_1.png",
+			Currency: "CNY", ExchangeRateToCny: 1, AnnualRate: 3.35,
+			TotalPrincipal: 1200000, RemainingPrincipal: 1068500, RepaymentMethod: "equal_payment",
+			TotalPeriods: 360, PaidPeriods: 42, MonthlyPayment: 5288.50,
+			StartDate: daysOffsetISO(-1260), DueDay: i64Ptr(15), Status: "active", SortOrder: 4,
+			Remarks: "30 年期等额本息按揭，每月 15 日扣款，支持记录月供或提前还本并自动同步账本。",
+			CreatedAt: now - dayMs*600, UpdatedAt: now,
+		},
+	}
+
+	repayments := []models.WealthRepaymentRecord{
+		{
+			ID: 951, AccountID: 904, AccountKind: "loan", AccountName: "首套住房商业按揭贷款",
+			Amount: 5288.50, PrincipalPart: 2305.60, InterestPart: 2982.90,
+			Currency: "CNY", ExchangeRateToCny: 1, OccurredDate: daysOffsetISO(-7),
+			IsPrepayment: false, LinkedValueRecordID: 508,
+			Note:      "本月第 42 期房贷按揭扣款（本金 ¥2305.60 + 利息 ¥2982.90）",
+			CreatedAt: now - dayMs*7, UpdatedAt: now - dayMs*7,
+		},
+	}
+
+	syncedVal := models.ValueRecord{
+		ID: 508, BillType: "支出", Amount: 5288.50, Type: "repay", Category: models.RepaymentSyncCategory,
+		Tags: []string{"房贷按揭", "自动同步"},
+		Note: "[财富账户自动同步] 首套住房商业按揭贷款 · 本金 ¥2305.60 + 利息 ¥2982.90",
+		IsAutoSync: true, SyncSourceType: "loan_repayment", SyncAccountID: i64Ptr(904), SyncRepaymentID: i64Ptr(951),
+		CreatedAt: now - dayMs*7, UpdatedAt: now - dayMs*7,
+	}
+
+	rems := []models.ReminderRule{
+		{ID: 404, SourceType: "wealth", SourceID: 903, EventType: "credit_due", Enabled: true, DaysBefore: 3, ReminderTime: "09:30", CreatedAt: now - dayMs*30, UpdatedAt: now},
+		{ID: 405, SourceType: "wealth", SourceID: 904, EventType: "loan_due", Enabled: true, DaysBefore: 3, ReminderTime: "09:00", CreatedAt: now - dayMs*30, UpdatedAt: now},
+	}
+
+	return accounts, repayments, syncedVal, rems
+}
+
+func BuildStarterWealthUpgradeDelta() models.SyncPushRequest {
+	now := time.Now().UnixMilli()
+	accounts, repayments, syncedVal, rems := starterWealthSeed(now)
+	return models.SyncPushRequest{
+		WealthAccounts:   accounts,
+		WealthRepayments: repayments,
+		ValueRecords:     []models.ValueRecord{syncedVal},
+		Reminders:        rems,
+	}
+}
+
 func BuildStarterSeedBundle() models.PersistedBundle {
 	now := time.Now().UnixMilli()
 	dayMs := int64(86400000)
+	wealthAccounts, wealthRepayments, syncedVal, wealthRems := starterWealthSeed(now)
+
+	baseRems := []models.ReminderRule{
+		{ID: 401, SourceType: "goods", SourceID: 102, EventType: "warranty", Enabled: true, DaysBefore: 14, ReminderTime: "09:30", CreatedAt: now - dayMs*30, UpdatedAt: now},
+		{ID: 402, SourceType: "subscription", SourceID: 204, EventType: "trial_end", Enabled: true, DaysBefore: 2, ReminderTime: "10:00", CreatedAt: now - dayMs*9, UpdatedAt: now},
+		{ID: 403, SourceType: "subscription", SourceID: 201, EventType: "renewal", Enabled: true, DaysBefore: 3, ReminderTime: "09:00", CreatedAt: now - dayMs*60, UpdatedAt: now},
+	}
+	baseRems = append(baseRems, wealthRems...)
 
 	return models.PersistedBundle{
 		Version:                2,
@@ -220,11 +305,7 @@ func BuildStarterSeedBundle() models.PersistedBundle {
 			{ID: 1, SubscriptionID: 203, Amount: 100, Currency: "CNY", EffectiveDate: daysOffsetISO(-525), Remarks: "早期首年优惠价", CreatedAt: now - dayMs*525},
 			{ID: 2, SubscriptionID: 203, Amount: 110, Currency: "CNY", EffectiveDate: daysOffsetISO(-160), Remarks: "标准年付价格", CreatedAt: now - dayMs*160},
 		},
-		Reminders: []models.ReminderRule{
-			{ID: 401, SourceType: "goods", SourceID: 102, EventType: "warranty", Enabled: true, DaysBefore: 14, ReminderTime: "09:30", CreatedAt: now - dayMs*30, UpdatedAt: now},
-			{ID: 402, SourceType: "subscription", SourceID: 204, EventType: "trial_end", Enabled: true, DaysBefore: 2, ReminderTime: "10:00", CreatedAt: now - dayMs*9, UpdatedAt: now},
-			{ID: 403, SourceType: "subscription", SourceID: 201, EventType: "renewal", Enabled: true, DaysBefore: 3, ReminderTime: "09:00", CreatedAt: now - dayMs*60, UpdatedAt: now},
-		},
+		Reminders: baseRems,
 		ValueRecords: []models.ValueRecord{
 			{ID: 501, BillType: "支出", Amount: 168, Type: "gui", Category: "书籍学习", Tags: []string{"架构", "深度学习"}, Note: "购入两本系统架构技术专著", CreatedAt: now - 3600000*6},
 			{ID: 502, BillType: "支出", Amount: 46.5, Type: "xu", Category: "餐饮三餐", Tags: []string{"工作日午餐"}, Note: "轻食沙拉与黑咖啡", CreatedAt: now - 3600000*26},
@@ -233,7 +314,10 @@ func BuildStarterSeedBundle() models.PersistedBundle {
 			{ID: 505, BillType: "收入", Amount: 18500, Type: "core", Category: "主业薪资", Tags: []string{"月度工资"}, Note: "税后主业劳动收入", CreatedAt: now - dayMs*10},
 			{ID: 506, BillType: "收入", Amount: 1420, Type: "sleep", Category: "股息理财", Tags: []string{"红利ETF"}, Note: "季度红利分红与插件版税", CreatedAt: now - dayMs*5},
 			{ID: 507, BillType: "收入", Amount: 500, Type: "luck", Category: "红包礼金", Tags: []string{"征文奖"}, Note: "技术社区征文奖金", CreatedAt: now - dayMs*2},
+			syncedVal,
 		},
+		WealthAccounts:   wealthAccounts,
+		WealthRepayments: wealthRepayments,
 		MoodLogs: []models.MoodLog{
 			{ID: 601, Emoji: "🌿", Content: "把书桌彻底断舍离了一遍，只留下每天真正高频触摸的器物，内心格外澄澈。", CreatedAt: now - 3600000*4, Type: "keep", IsShredded: false},
 			{ID: 602, Emoji: "🌧️", Content: "下午临时插进来三个冗长的对齐会，打断了原本的重构节奏，粉碎掉翻篇！", CreatedAt: now - dayMs, Type: "shred", IsShredded: true},

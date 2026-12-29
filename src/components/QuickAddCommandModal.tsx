@@ -3,6 +3,7 @@ import {
   Clock,
   CreditCard,
   Heart,
+  Landmark,
   PackagePlus,
   ScanLine,
   Snowflake,
@@ -14,6 +15,7 @@ import {
 export type QuickActionType =
   | 'manual_goods'
   | 'ocr_goods'
+  | 'new_wealth'
   | 'new_sub'
   | 'value_record'
   | 'cooling'
@@ -45,6 +47,12 @@ const ACTIONS: Array<{
     icon: <ScanLine size={20} />,
   },
   {
+    id: 'new_wealth',
+    title: '新增财富 / 信用 / 贷款账户',
+    desc: '统一管理理财资金、信用卡与房贷分期，还款打卡自动同步账本',
+    icon: <Landmark size={20} />,
+  },
+  {
     id: 'new_sub',
     title: '新增周期订阅 / 买断',
     desc: '管理月付/年付会员、试用提醒及一次性永久买断软件',
@@ -53,7 +61,7 @@ const ACTIONS: Array<{
   {
     id: 'value_record',
     title: '价值记账 (值/需/耗 · 主/复/偶)',
-    desc: '不仅记录收支金额，更审视每一笔支出的真实价值属性',
+    desc: '记录日常收支与价值属性，支持独立筛选日常支出与还贷支出',
     icon: <Wallet size={20} />,
   },
   {

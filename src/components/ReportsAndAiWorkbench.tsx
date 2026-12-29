@@ -5,6 +5,8 @@ import {
   CheckSquare,
   Compass,
   Eye,
+  Filter,
+  Lock,
   MessageSquare,
   PieChart,
   RefreshCw,
@@ -16,12 +18,16 @@ import {
   Trophy,
   X,
 } from 'lucide-react';
+import { LedgerRepaymentFilter } from '../types/models';
 import { useWorkbench } from '../store/WorkbenchContext';
 import {
   computeGoodsMetrics,
   computeSubscriptionMetrics,
+  computeWealthPortfolioSummary,
   convertToBaseCurrency,
+  formatCompactMoney,
   formatMoney,
+  isRepaymentValueRecord,
 } from '../utils/calculators';
 
 export type ReportSubTab = 'overview' | 'asset' | 'ledger' | 'ai_chat';
@@ -31,9 +37,9 @@ interface Props {
 }
 
 const AI_PERSONA_LABS = [
-  { id: 'soul', title: '消费人格画像', desc: '综合资产、订阅与账本数据，绘制你的长期持有与消费特征。' },
+  { id: 'soul', title: '消费人格画像', desc: '综合资产、财富、订阅与账本数据，绘制你的长期持有与财务特征。' },
   { id: 'paradox', title: '决策一致性诊断', desc: '对照日常开销与冷静池行为，识别潜在的冲动消费反差。' },
-  { id: 'risk', title: '现金流与订阅预警', desc: '审视“耗”类开支占比、周期订阅负担与现金流健康信号。' },
+  { id: 'risk', title: '现金流与负债预警', desc: '审视“耗”类开支占比、待还负债率、周期订阅负担与现金流信号。' },
   { id: 'philosophy', title: '器物长期持有策略', desc: '分析主力设备购入、陪伴天数与退役回血的闭环效率。' },
   { id: 'migration', title: '数字工具栈演进', desc: '从硬件与软件订阅结构洞察你的工作流迁移与协同趋势。' },
   { id: 'space', title: '持有密度与断舍离', desc: '评估在役与退役代谢节奏，发现可精简的低频闲置器物。' },
@@ -41,7 +47,7 @@ const AI_PERSONA_LABS = [
   { id: 'upgrade', title: '质保与换新窗口', desc: '结合服役年限、质保到期与次卡余量，预判近期维护节点。' },
   { id: 'gap', title: '生活投入均衡度', desc: '排查工作生产力与身心健康基础设施之间的投入平衡。' },
   { id: 'game', title: '时间精力心流评估', desc: '结合娱乐订阅、时间切片与心境记录，评估恢复质量。' },
-  { id: 'forecast', title: '下月预算与续费预测', desc: '综合种草心愿单、未来30天续费账期给出下月预算建议。' },
+  { id: 'forecast', title: '下月预算与还款预测', desc: '综合种草心愿单、贷款月供与未来30天续费账期给出预算建议。' },
 ];
 
 const CHART_COLORS = ['#21201D', '#C84B31', '#2B7A62', '#2463A6', '#C57B1C', '#6D685F', '#0F766E', '#8C5A3C'];
@@ -53,6 +59,7 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
     goodsUsage,
     activeSubscriptions,
     subscriptionPayments,
+    activeWealthAccounts,
     valueRecords,
     seedItems,
     timeSlices,
@@ -65,10 +72,12 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
   const [tab, setTab] = useState<ReportSubTab>(initialTab);
   const [selectedLabId, setSelectedLabId] = useState<string>('soul');
   const [ledgerDays, setLedgerDays] = useState<number>(30);
+  const [ledgerRepayFilter, setLedgerRepayFilter] = useState<LedgerRepaymentFilter>('include_repay');
 
-  // AI Chat Data Selection State (8 modules, max 100 items, privacy toggle)
+  // AI Chat Data Selection State (9 modules, max 100 items, privacy toggle)
   type AiSourceModule =
     | 'goods'
+    | 'wealth'
     | 'subs'
     | 'sub_bills'
     | 'ledger'
@@ -88,6 +97,17 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
   const [chatQuestion, setChatQuestion] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
   const [chatMessages, setChatMessages] = useState<Array<{ role: 'user' | 'assistant'; text: string }>>([]);
+
+  const wealthSummary = useMemo(
+    () =>
+      computeWealthPortfolioSummary(
+        activeWealthAccounts,
+        activeGoods,
+        settings,
+        exchangeRates
+      ),
+    [activeWealthAccounts, activeGoods, settings, exchangeRates]
+  );
 
   const catMap = useMemo(() => {
     const m = new Map<number, string>();
@@ -223,7 +243,7 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
     };
   }, [activeGoods, settings, exchangeRates, catMap]);
 
-  /* ---------------- LEDGER REPORT COMPUTATIONS ---------------- */
+  /* ---------------- LEDGER REPORT COMPUTATIONS (WITH REPAYMENT FILTER) ---------------- */
   const ledgerStats = useMemo(() => {
     const nowTs = Date.now();
     const windowMs = ledgerDays * 86400000;
@@ -232,18 +252,34 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
       (r) => r.createdAt >= nowTs - windowMs * 2 && r.createdAt < nowTs - windowMs
     );
 
-    const expenses = currentRecs.filter((r) => r.billType === '支出');
+    const matchRepayMode = (r: (typeof valueRecords)[number]) => {
+      const isRepay = isRepaymentValueRecord(r);
+      if (ledgerRepayFilter === 'exclude_repay') return !isRepay;
+      if (ledgerRepayFilter === 'only_repay') return isRepay;
+      return true;
+    };
+
+    const allWindowExpenses = currentRecs.filter((r) => r.billType === '支出');
+    const rawDailyExpTotal = allWindowExpenses
+      .filter((r) => !isRepaymentValueRecord(r))
+      .reduce((a, b) => a + b.amount, 0);
+    const rawRepayExpTotal = allWindowExpenses
+      .filter((r) => isRepaymentValueRecord(r))
+      .reduce((a, b) => a + b.amount, 0);
+
+    const expenses = allWindowExpenses.filter(matchRepayMode);
     const incomes = currentRecs.filter((r) => r.billType === '收入');
     const prevExpenseTotal = prevRecs
-      .filter((r) => r.billType === '支出')
+      .filter((r) => r.billType === '支出' && matchRepayMode(r))
       .reduce((a, b) => a + b.amount, 0);
 
     const expTotal = expenses.reduce((a, b) => a + b.amount, 0);
     const incTotal = incomes.reduce((a, b) => a + b.amount, 0);
 
-    const guiAmt = expenses.filter((r) => r.type === 'gui').reduce((a, b) => a + b.amount, 0);
-    const xuAmt = expenses.filter((r) => r.type === 'xu').reduce((a, b) => a + b.amount, 0);
-    const fouAmt = expenses.filter((r) => r.type === 'fou').reduce((a, b) => a + b.amount, 0);
+    const guiAmt = expenses.filter((r) => r.type === 'gui' && !isRepaymentValueRecord(r)).reduce((a, b) => a + b.amount, 0);
+    const xuAmt = expenses.filter((r) => r.type === 'xu' && !isRepaymentValueRecord(r)).reduce((a, b) => a + b.amount, 0);
+    const fouAmt = expenses.filter((r) => r.type === 'fou' && !isRepaymentValueRecord(r)).reduce((a, b) => a + b.amount, 0);
+    const repayAmt = expenses.filter((r) => isRepaymentValueRecord(r)).reduce((a, b) => a + b.amount, 0);
 
     const coreAmt = incomes.filter((r) => r.type === 'core').reduce((a, b) => a + b.amount, 0);
     const sleepAmt = incomes.filter((r) => r.type === 'sleep').reduce((a, b) => a + b.amount, 0);
@@ -263,13 +299,17 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
 
     return {
       expTotal,
+      rawDailyExpTotal,
+      rawRepayExpTotal,
       incTotal,
       dailyAvgExp: expTotal / Math.max(1, ledgerDays),
       guiAmt,
       xuAmt,
       fouAmt,
+      repayAmt,
       fouPct: expTotal > 0 ? Math.round((fouAmt / expTotal) * 100) : 0,
       guiPct: expTotal > 0 ? Math.round((guiAmt / expTotal) * 100) : 0,
+      repayPct: expTotal > 0 ? Math.round((repayAmt / expTotal) * 100) : 0,
       coreAmt,
       sleepAmt,
       luckAmt,
@@ -278,7 +318,7 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
       topExpenses,
       momPct,
     };
-  }, [valueRecords, ledgerDays]);
+  }, [valueRecords, ledgerDays, ledgerRepayFilter]);
 
   /* ---------------- 11 AI PERSONA LAB DIAGNOSTICS ---------------- */
   const labReportText = useMemo(() => {
@@ -392,6 +432,41 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
       });
     });
 
+    activeWealthAccounts.forEach((w) => {
+      const amtLabel =
+        w.kind === 'investment'
+          ? `市值 ${formatMoney(w.currentValue, w.currency)} (本金 ${formatMoney(w.principal, w.currency)})`
+          : w.kind === 'credit'
+          ? `待还 ${formatMoney(w.usedBalance, w.currency)} / 额度 ${formatMoney(w.creditLimit, w.currency)}`
+          : `剩余本金 ${formatCompactMoney(w.remainingPrincipal, w.currency)} · 月供 ${formatMoney(w.monthlyPayment, w.currency)}`;
+      rows.push({
+        key: `wealth:${w.id}`,
+        module: 'wealth',
+        title: `[${w.kind === 'investment' ? '理财' : w.kind === 'credit' ? '信用' : '贷款'}] ${w.name}`,
+        subtitle: `${w.institution ? w.institution + ' · ' : ''}${amtLabel}`,
+        dateStr: w.startDate || '',
+        payload: {
+          type: '财富账户',
+          kind: w.kind,
+          subtype: w.subtype,
+          name: w.name,
+          institution: w.institution,
+          currency: w.currency,
+          ...(w.kind === 'investment'
+            ? { principal: w.principal, currentValue: w.currentValue, annualRate: w.annualRate }
+            : w.kind === 'credit'
+            ? { creditLimit: w.creditLimit, usedBalance: w.usedBalance, dueDay: w.dueDay }
+            : {
+                totalPrincipal: w.totalPrincipal,
+                remainingPrincipal: w.remainingPrincipal,
+                annualRate: w.annualRate,
+                monthlyPayment: w.monthlyPayment,
+              }),
+          ...(includePrivateNotes && w.remarks ? { remarks: w.remarks } : {}),
+        },
+      });
+    });
+
     activeSubscriptions.forEach((s) => {
       const m = computeSubscriptionMetrics(s, subscriptionPayments);
       rows.push({
@@ -443,6 +518,7 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
       gui: '值·长期投资',
       xu: '需·日常刚需',
       fou: '耗·冲动消耗',
+      repay: '还·债务履约(自动同步)',
       core: '主·核心主业',
       sleep: '复·被动复利',
       luck: '偶·偶然所得',
@@ -462,6 +538,7 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
           category: v.category,
           amount: v.amount,
           valueCategory: valueTypeLabel[v.type] || v.type,
+          isAutoSync: Boolean(v.isAutoSync),
           date: new Date(v.createdAt).toISOString().slice(0, 10),
           ...(includePrivateNotes && v.note ? { note: v.note } : {}),
         },
@@ -545,6 +622,7 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
     return rows;
   }, [
     activeGoods,
+    activeWealthAccounts,
     activeSubscriptions,
     subscriptionPayments,
     valueRecords,
@@ -903,6 +981,21 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
         <>
           <div className="summary-strip" style={{ marginBottom: 0 }}>
             <div className="stat-card">
+              <span className="stat-label">
+                <span>个人真实总净值 ({settings.baseCurrency})</span>
+                <span className="badge badge-neutral">
+                  负债率 {wealthSummary.debtToAssetRatioPct.toFixed(1)}%
+                </span>
+              </span>
+              <span className="stat-value tabular">
+                {formatCompactMoney(wealthSummary.totalPersonalNetWorthBase, settings.baseCurrency)}
+              </span>
+              <span className="stat-sub tabular">
+                理财 {formatCompactMoney(wealthSummary.investmentCurrentBase, settings.baseCurrency)} · 负债{' '}
+                {formatCompactMoney(wealthSummary.totalDebtBase, settings.baseCurrency)}
+              </span>
+            </div>
+            <div className="stat-card">
               <span className="stat-label">物品账面净资产 ({settings.baseCurrency})</span>
               <span className="stat-value tabular">
                 {formatMoney(assetStats.totalNet, settings.baseCurrency)}
@@ -918,13 +1011,8 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
                 {ledgerStats.guiPct}%
               </span>
               <span className="stat-sub tabular">
-                近30天支出 {formatMoney(ledgerStats.expTotal, 'CNY')} · “耗”占 {ledgerStats.fouPct}%
-              </span>
-            </div>
-            <div className="stat-card">
-              <span className="stat-label">每周复盘三问</span>
-              <span style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.5 }}>
-                哪些器物每天高频使用？哪些订阅已不再需要？哪些时间和开支带来了长期复利？
+                日常 {formatMoney(ledgerStats.rawDailyExpTotal, 'CNY')} · 还贷{' '}
+                {formatMoney(ledgerStats.rawRepayExpTotal, 'CNY')}
               </span>
             </div>
           </div>
@@ -1119,42 +1207,83 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
       {/* TAB 3: LEDGER REPORT */}
       {tab === 'ledger' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-            <div className="segmented-bar">
-              {[
-                [30, '近 30 天'],
-                [90, '近 3 个月'],
-                [180, '近 6 个月'],
-                [365, '近 1 年'],
-              ].map(([d, label]) => (
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+              <div className="segmented-bar">
+                {[
+                  [30, '近 30 天'],
+                  [90, '近 3 个月'],
+                  [180, '近 6 个月'],
+                  [365, '近 1 年'],
+                ].map(([d, label]) => (
+                  <button
+                    key={d}
+                    type="button"
+                    className={`segmented-tab ${ledgerDays === d ? 'active' : ''}`}
+                    onClick={() => setLedgerDays(Number(d))}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="segmented-bar" title="选择是否将还款的钱计入支出报表">
                 <button
-                  key={d}
                   type="button"
-                  className={`segmented-tab ${ledgerDays === d ? 'active' : ''}`}
-                  onClick={() => setLedgerDays(Number(d))}
+                  className={`segmented-tab ${ledgerRepayFilter === 'exclude_repay' ? 'active' : ''}`}
+                  onClick={() => setLedgerRepayFilter('exclude_repay')}
                 >
-                  {label}
+                  <Filter size={12} /> 日常支出(不含还贷)
                 </button>
-              ))}
+                <button
+                  type="button"
+                  className={`segmented-tab ${ledgerRepayFilter === 'include_repay' ? 'active' : ''}`}
+                  onClick={() => setLedgerRepayFilter('include_repay')}
+                >
+                  全部支出(含还贷)
+                </button>
+                <button
+                  type="button"
+                  className={`segmented-tab ${ledgerRepayFilter === 'only_repay' ? 'active' : ''}`}
+                  onClick={() => setLedgerRepayFilter('only_repay')}
+                >
+                  仅看还贷支出
+                </button>
+              </div>
             </div>
             <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              注意：资产净值、累计订阅与价值账本属于不同观察视角，请勿将三者直接相加
+              提示：可随时切换「日常支出」与「还贷支出」独立查看现金流结构
             </span>
           </div>
 
           <div className="summary-strip" style={{ marginBottom: 0 }}>
             <div className="stat-card">
               <span className="stat-label">
-                <span>期间总支出</span>
+                <span>
+                  {ledgerRepayFilter === 'exclude_repay'
+                    ? '期间日常支出 (不含还贷)'
+                    : ledgerRepayFilter === 'only_repay'
+                    ? '期间还贷与信用还款支出'
+                    : '期间总支出 (含还贷)'}
+                </span>
                 {ledgerStats.momPct != null && (
                   <span className="badge badge-xu">
                     环比 {ledgerStats.momPct > 0 ? `+${ledgerStats.momPct}%` : `${ledgerStats.momPct}%`}
                   </span>
                 )}
               </span>
-              <span className="stat-value tabular">{formatMoney(ledgerStats.expTotal, 'CNY')}</span>
+              <span
+                className="stat-value tabular"
+                style={{
+                  color: ledgerRepayFilter === 'only_repay' ? 'var(--color-repay)' : 'var(--text-primary)',
+                }}
+              >
+                {formatMoney(ledgerStats.expTotal, 'CNY')}
+              </span>
               <span className="stat-sub tabular">
-                日均支出 {formatMoney(ledgerStats.dailyAvgExp, 'CNY')}
+                日均 {formatMoney(ledgerStats.dailyAvgExp, 'CNY')} · 同期日常{' '}
+                {formatMoney(ledgerStats.rawDailyExpTotal, 'CNY')} / 还贷{' '}
+                {formatMoney(ledgerStats.rawRepayExpTotal, 'CNY')}
               </span>
             </div>
             <div className="stat-card">
@@ -1163,7 +1292,8 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
                 {formatMoney(ledgerStats.incTotal, 'CNY')}
               </span>
               <span className="stat-sub tabular">
-                期间结余 {formatMoney(ledgerStats.incTotal - ledgerStats.expTotal, 'CNY')}
+                期间结余（按当前支出筛选口径）{' '}
+                {formatMoney(ledgerStats.incTotal - ledgerStats.expTotal, 'CNY')}
               </span>
             </div>
           </div>
@@ -1171,7 +1301,7 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
           <div className="split-2col">
             <div className="surface-card">
               <h3 style={{ margin: '0 0 10px', fontSize: 15.5 }}>
-                消费价值健康度（值 / 需 / 耗 分布）
+                消费价值健康度（值 / 需 / 耗{ledgerRepayFilter !== 'exclude_repay' ? ' / 还' : ''} 分布）
               </h3>
               <div
                 style={{
@@ -1201,14 +1331,37 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
                     background: 'var(--color-fou)',
                   }}
                 />
+                {ledgerStats.repayAmt > 0 && (
+                  <div
+                    style={{
+                      width: `${(ledgerStats.repayAmt / Math.max(1, ledgerStats.expTotal)) * 100}%`,
+                      background: 'var(--color-repay)',
+                    }}
+                  />
+                )}
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 6, fontSize: 13 }} className="tabular">
                 <span className="badge badge-gui">值 {formatMoney(ledgerStats.guiAmt, 'CNY')}</span>
                 <span className="badge badge-xu">需 {formatMoney(ledgerStats.xuAmt, 'CNY')}</span>
                 <span className="badge badge-fou">耗 {formatMoney(ledgerStats.fouAmt, 'CNY')}</span>
+                {ledgerRepayFilter !== 'exclude_repay' && (
+                  <span className="badge badge-repay">
+                    <Lock size={10} /> 还 {formatMoney(ledgerStats.repayAmt, 'CNY')}
+                  </span>
+                )}
               </div>
               <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 12, marginBottom: 0 }}>
-                {ledgerStats.fouPct > 20
+                {ledgerRepayFilter === 'only_repay'
+                  ? `当前仅查看财富账户自动同步的还贷与信用还款支出（占同期全部支出 ${
+                      ledgerStats.rawDailyExpTotal + ledgerStats.rawRepayExpTotal > 0
+                        ? Math.round(
+                            (ledgerStats.rawRepayExpTotal /
+                              (ledgerStats.rawDailyExpTotal + ledgerStats.rawRepayExpTotal)) *
+                              100
+                          )
+                        : 0
+                    }%）。`
+                  : ledgerStats.fouPct > 20
                   ? `“耗”类支出占比偏高 (${ledgerStats.fouPct}%)。建议下次非刚需消费前先放入冷静池观察 24 小时。`
                   : `消费结构健康（“值”占 ${ledgerStats.guiPct}%，“耗”仅 ${ledgerStats.fouPct}%），长期主义让现金流更从容 ✨`}
               </p>
@@ -1298,10 +1451,10 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
         </div>
       )}
 
-      {/* TAB 4: AI CONVERSATIONAL DATA REVIEW (8 Data Modules + Privacy Preview) */}
+      {/* TAB 4: AI CONVERSATIONAL DATA REVIEW (9 Data Modules + Privacy Preview) */}
       {tab === 'ai_chat' && (
         <div className="split-2col">
-          {/* Left: 8-Source Data Selector */}
+          {/* Left: 9-Source Data Selector */}
           <div className="surface-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <div>
@@ -1323,6 +1476,7 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
               {(
                 [
                   ['goods', '物品'],
+                  ['wealth', '财富账户'],
                   ['subs', '订阅'],
                   ['sub_bills', '订阅账单'],
                   ['ledger', '价值账本'],

@@ -311,6 +311,10 @@ func (s *Store) migrate(ctx context.Context) error {
 			tags_json TEXT NOT NULL DEFAULT '[]',
 			note TEXT NOT NULL DEFAULT '',
 			image_path TEXT NOT NULL DEFAULT '',
+			is_auto_sync INTEGER NOT NULL DEFAULT 0,
+			sync_source_type TEXT NOT NULL DEFAULT '',
+			sync_account_id BIGINT,
+			sync_repayment_id BIGINT,
 			created_at BIGINT NOT NULL,
 			updated_at BIGINT NOT NULL,
 			deleted_at BIGINT NOT NULL DEFAULT 0,
@@ -318,6 +322,69 @@ func (s *Store) migrate(ctx context.Context) error {
 			PRIMARY KEY (user_id, id)
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_t_value_sync ON t_value_record(user_id, updated_at);`,
+
+		`CREATE TABLE IF NOT EXISTS t_wealth_account (
+			user_id TEXT NOT NULL,
+			id BIGINT NOT NULL,
+			sync_id TEXT NOT NULL,
+			kind TEXT NOT NULL DEFAULT 'investment',
+			subtype TEXT NOT NULL DEFAULT '',
+			name TEXT NOT NULL,
+			institution TEXT NOT NULL DEFAULT '',
+			code TEXT NOT NULL DEFAULT '',
+			icon_name TEXT NOT NULL DEFAULT 'basic_15.png',
+			currency TEXT NOT NULL DEFAULT 'CNY',
+			exchange_rate_to_cny DOUBLE PRECISION NOT NULL DEFAULT 1,
+			principal DOUBLE PRECISION NOT NULL DEFAULT 0,
+			current_value DOUBLE PRECISION NOT NULL DEFAULT 0,
+			annual_rate DOUBLE PRECISION NOT NULL DEFAULT 0,
+			maturity_date TEXT,
+			credit_limit DOUBLE PRECISION NOT NULL DEFAULT 0,
+			used_balance DOUBLE PRECISION NOT NULL DEFAULT 0,
+			statement_day BIGINT,
+			total_principal DOUBLE PRECISION NOT NULL DEFAULT 0,
+			remaining_principal DOUBLE PRECISION NOT NULL DEFAULT 0,
+			repayment_method TEXT NOT NULL DEFAULT 'equal_payment',
+			total_periods BIGINT NOT NULL DEFAULT 0,
+			paid_periods BIGINT NOT NULL DEFAULT 0,
+			monthly_payment DOUBLE PRECISION NOT NULL DEFAULT 0,
+			start_date TEXT NOT NULL DEFAULT '',
+			due_day BIGINT,
+			status TEXT NOT NULL DEFAULT 'active',
+			sort_order BIGINT NOT NULL DEFAULT 0,
+			remarks TEXT NOT NULL DEFAULT '',
+			created_at BIGINT NOT NULL,
+			updated_at BIGINT NOT NULL,
+			delete_date TEXT,
+			deleted_at BIGINT NOT NULL DEFAULT 0,
+			version BIGINT NOT NULL DEFAULT 1,
+			PRIMARY KEY (user_id, id)
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_t_wealth_account_sync ON t_wealth_account(user_id, updated_at);`,
+
+		`CREATE TABLE IF NOT EXISTS t_wealth_repayment (
+			user_id TEXT NOT NULL,
+			id BIGINT NOT NULL,
+			sync_id TEXT NOT NULL,
+			account_id BIGINT NOT NULL,
+			account_kind TEXT NOT NULL DEFAULT 'loan',
+			account_name TEXT NOT NULL DEFAULT '',
+			amount DOUBLE PRECISION NOT NULL DEFAULT 0,
+			principal_part DOUBLE PRECISION NOT NULL DEFAULT 0,
+			interest_part DOUBLE PRECISION NOT NULL DEFAULT 0,
+			currency TEXT NOT NULL DEFAULT 'CNY',
+			exchange_rate_to_cny DOUBLE PRECISION NOT NULL DEFAULT 1,
+			occurred_date TEXT NOT NULL,
+			is_prepayment INTEGER NOT NULL DEFAULT 0,
+			linked_value_record_id BIGINT NOT NULL DEFAULT 0,
+			note TEXT NOT NULL DEFAULT '',
+			created_at BIGINT NOT NULL,
+			updated_at BIGINT NOT NULL,
+			deleted_at BIGINT NOT NULL DEFAULT 0,
+			version BIGINT NOT NULL DEFAULT 1,
+			PRIMARY KEY (user_id, id)
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_t_wealth_repayment_sync ON t_wealth_repayment(user_id, updated_at);`,
 
 		`CREATE TABLE IF NOT EXISTS t_mood_logs (
 			user_id TEXT NOT NULL,
@@ -393,6 +460,36 @@ func (s *Store) migrate(ctx context.Context) error {
 			return fmt.Errorf("exec ddl failed: %w\nSQL: %s", err, ddl)
 		}
 	}
+
+	// Idempotent schema upgrades for existing databases (SQLite & PostgreSQL)
+	alterCols := [][2]string{
+		{"is_auto_sync", "INTEGER NOT NULL DEFAULT 0"},
+		{"sync_source_type", "TEXT NOT NULL DEFAULT ''"},
+		{"sync_account_id", "BIGINT"},
+		{"sync_repayment_id", "BIGINT"},
+	}
+	for _, col := range alterCols {
+		if err := s.addColumnIfNotExists(ctx, "t_value_record", col[0], col[1]); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (s *Store) addColumnIfNotExists(ctx context.Context, table, colName, colDef string) error {
+	if s.driver == "postgres" {
+		q := fmt.Sprintf("ALTER TABLE %s ADD COLUMN IF NOT EXISTS %s %s;", table, colName, colDef)
+		_, err := s.db.ExecContext(ctx, q)
+		return err
+	}
+	q := fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s;", table, colName, colDef)
+	if _, err := s.db.ExecContext(ctx, q); err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+			return nil
+		}
+		return err
+	}
 	return nil
 }
 
@@ -403,6 +500,28 @@ func (s *Store) EnsureDefaultUser(ctx context.Context) error {
 	var exists int
 	err := s.db.QueryRowContext(ctx, s.Rebind(`SELECT 1 FROM users WHERE id = ?`), "default").Scan(&exists)
 	if err == nil {
+		// Seamless upgrade path: if existing default workspace has never had any wealth accounts seeded (including tombstones), seed starter wealth demo
+		var wealthTotal int
+		if cErr := s.db.QueryRowContext(ctx, s.Rebind(`SELECT COUNT(*) FROM t_wealth_account WHERE user_id = ?`), "default").Scan(&wealthTotal); cErr == nil && wealthTotal == 0 {
+			delta := BuildStarterWealthUpgradeDelta()
+			var maxValID, maxRemID int64
+			_ = s.db.QueryRowContext(ctx, s.Rebind(`SELECT COALESCE(MAX(id), 0) FROM t_value_record WHERE user_id = ?`), "default").Scan(&maxValID)
+			_ = s.db.QueryRowContext(ctx, s.Rebind(`SELECT COALESCE(MAX(id), 0) FROM t_reminder_rule WHERE user_id = ?`), "default").Scan(&maxRemID)
+			if len(delta.ValueRecords) > 0 && maxValID >= delta.ValueRecords[0].ID {
+				nextValID := maxValID + 1
+				delta.ValueRecords[0].ID = nextValID
+				if len(delta.WealthRepayments) > 0 {
+					delta.WealthRepayments[0].LinkedValueRecordID = nextValID
+				}
+			}
+			for i := range delta.Reminders {
+				if maxRemID >= delta.Reminders[i].ID {
+					maxRemID++
+					delta.Reminders[i].ID = maxRemID
+				}
+			}
+			_, _ = s.PushDelta(ctx, "default", delta)
+		}
 		return nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
@@ -546,6 +665,8 @@ var allowedDeletionTables = map[string]string{
 	"subscriptionPriceHistory": "t_subscription_price_history",
 	"reminders":                "t_reminder_rule",
 	"valueRecords":             "t_value_record",
+	"wealthAccounts":           "t_wealth_account",
+	"wealthRepayments":         "t_wealth_repayment",
 	"moodLogs":                 "t_mood_logs",
 	"timeSlices":               "t_time_slices",
 	"seedItems":                "t_seed_items",
@@ -600,6 +721,8 @@ func (s *Store) ReplaceFullBundle(ctx context.Context, userID string, b models.P
 		SubscriptionPriceHistory: b.SubscriptionPriceHistory,
 		Reminders:                b.Reminders,
 		ValueRecords:             b.ValueRecords,
+		WealthAccounts:           b.WealthAccounts,
+		WealthRepayments:         b.WealthRepayments,
 		MoodLogs:                 b.MoodLogs,
 		TimeSlices:               b.TimeSlices,
 		SeedItems:                b.SeedItems,
@@ -927,17 +1050,37 @@ func (s *Store) applyPushTx(ctx context.Context, tx *sql.Tx, userID string, req 
 		}
 	}
 
-	// 10. Value Records
+	// 10. Value Records (with locked auto-sync repayment category enforcement)
 	for _, v := range req.ValueRecords {
+		catTrimmed := strings.TrimSpace(v.Category)
+		if !v.IsAutoSync && (catTrimmed == models.RepaymentSyncCategory || v.Type == "repay") {
+			return fmt.Errorf("「%s」为只读自动同步类目，不可手动录入或修改，请在「财富账户」中记录还款自动同步", models.RepaymentSyncCategory)
+		}
+		var existingAutoSync int
+		err := tx.QueryRowContext(
+			ctx,
+			s.Rebind(`SELECT is_auto_sync FROM t_value_record WHERE user_id = ? AND id = ? AND deleted_at = 0`),
+			userID, v.ID,
+		).Scan(&existingAutoSync)
+		if err == nil && existingAutoSync != 0 && !v.IsAutoSync {
+			return errors.New("自动同步的还款支出记录为只读锁定状态，不可手动编辑")
+		}
+		if v.IsAutoSync {
+			v.BillType = "支出"
+			v.Type = "repay"
+			v.Category = models.RepaymentSyncCategory
+		}
 		ts := v.UpdatedAt
 		if ts <= 0 {
 			ts = now
 		}
-		_, err := tx.ExecContext(
+		_, err = tx.ExecContext(
 			ctx,
 			s.Rebind(`INSERT INTO t_value_record (
-				user_id, id, sync_id, bill_type, amount, type, category, tags_json, note, image_path, created_at, updated_at, deleted_at, version
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1)
+				user_id, id, sync_id, bill_type, amount, type, category, tags_json, note, image_path,
+				is_auto_sync, sync_source_type, sync_account_id, sync_repayment_id,
+				created_at, updated_at, deleted_at, version
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1)
 			ON CONFLICT (user_id, id) DO UPDATE SET
 				bill_type = EXCLUDED.bill_type,
 				amount = EXCLUDED.amount,
@@ -946,11 +1089,145 @@ func (s *Store) applyPushTx(ctx context.Context, tx *sql.Tx, userID string, req 
 				tags_json = EXCLUDED.tags_json,
 				note = EXCLUDED.note,
 				image_path = EXCLUDED.image_path,
+				is_auto_sync = EXCLUDED.is_auto_sync,
+				sync_source_type = EXCLUDED.sync_source_type,
+				sync_account_id = EXCLUDED.sync_account_id,
+				sync_repayment_id = EXCLUDED.sync_repayment_id,
 				created_at = EXCLUDED.created_at,
 				updated_at = EXCLUDED.updated_at,
 				deleted_at = 0,
 				version = t_value_record.version + 1`),
-			userID, v.ID, ensureSyncID(v.SyncID, "val", v.ID), v.BillType, v.Amount, v.Type, v.Category, mustJSON(v.Tags), v.Note, v.ImagePath, v.CreatedAt, ts,
+			userID, v.ID, ensureSyncID(v.SyncID, "val", v.ID), v.BillType, v.Amount, v.Type, v.Category,
+			mustJSON(v.Tags), v.Note, v.ImagePath,
+			boolToInt(v.IsAutoSync), v.SyncSourceType, v.SyncAccountID, v.SyncRepaymentID,
+			v.CreatedAt, ts,
+		)
+		if err != nil {
+			return err
+		}
+	}
+
+	// 10b. Wealth Accounts
+	for _, wa := range req.WealthAccounts {
+		ts := now
+		if wa.UpdatedAt > ts {
+			ts = wa.UpdatedAt
+		}
+		creAt := wa.CreatedAt
+		if creAt <= 0 {
+			creAt = ts
+		}
+		delAt := int64(0)
+		if wa.DeleteDate != nil && *wa.DeleteDate != "" {
+			delAt = ts
+		}
+		exRate := wa.ExchangeRateToCny
+		if exRate <= 0 {
+			exRate = 1
+		}
+		cur := wa.Currency
+		if cur == "" {
+			cur = "CNY"
+		}
+		status := wa.Status
+		if status == "" {
+			status = "active"
+		}
+		_, err := tx.ExecContext(
+			ctx,
+			s.Rebind(`INSERT INTO t_wealth_account (
+				user_id, id, sync_id, kind, subtype, name, institution, code, icon_name,
+				currency, exchange_rate_to_cny, principal, current_value, annual_rate, maturity_date,
+				credit_limit, used_balance, statement_day, total_principal, remaining_principal,
+				repayment_method, total_periods, paid_periods, monthly_payment, start_date, due_day,
+				status, sort_order, remarks, created_at, updated_at, delete_date, deleted_at, version
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+			ON CONFLICT (user_id, id) DO UPDATE SET
+				kind = EXCLUDED.kind,
+				subtype = EXCLUDED.subtype,
+				name = EXCLUDED.name,
+				institution = EXCLUDED.institution,
+				code = EXCLUDED.code,
+				icon_name = EXCLUDED.icon_name,
+				currency = EXCLUDED.currency,
+				exchange_rate_to_cny = EXCLUDED.exchange_rate_to_cny,
+				principal = EXCLUDED.principal,
+				current_value = EXCLUDED.current_value,
+				annual_rate = EXCLUDED.annual_rate,
+				maturity_date = EXCLUDED.maturity_date,
+				credit_limit = EXCLUDED.credit_limit,
+				used_balance = EXCLUDED.used_balance,
+				statement_day = EXCLUDED.statement_day,
+				total_principal = EXCLUDED.total_principal,
+				remaining_principal = EXCLUDED.remaining_principal,
+				repayment_method = EXCLUDED.repayment_method,
+				total_periods = EXCLUDED.total_periods,
+				paid_periods = EXCLUDED.paid_periods,
+				monthly_payment = EXCLUDED.monthly_payment,
+				start_date = EXCLUDED.start_date,
+				due_day = EXCLUDED.due_day,
+				status = EXCLUDED.status,
+				sort_order = EXCLUDED.sort_order,
+				remarks = EXCLUDED.remarks,
+				updated_at = EXCLUDED.updated_at,
+				delete_date = EXCLUDED.delete_date,
+				deleted_at = EXCLUDED.deleted_at,
+				version = t_wealth_account.version + 1`),
+			userID, wa.ID, ensureSyncID(wa.SyncID, "wa", wa.ID), wa.Kind, wa.Subtype, wa.Name, wa.Institution, wa.Code, wa.IconName,
+			cur, exRate, wa.Principal, wa.CurrentValue, wa.AnnualRate, wa.MaturityDate,
+			wa.CreditLimit, wa.UsedBalance, wa.StatementDay, wa.TotalPrincipal, wa.RemainingPrincipal,
+			wa.RepaymentMethod, wa.TotalPeriods, wa.PaidPeriods, wa.MonthlyPayment, wa.StartDate, wa.DueDay,
+			status, wa.SortOrder, wa.Remarks, creAt, ts, wa.DeleteDate, delAt,
+		)
+		if err != nil {
+			return err
+		}
+	}
+
+	// 10c. Wealth Repayments
+	for _, wr := range req.WealthRepayments {
+		ts := wr.UpdatedAt
+		if ts <= 0 {
+			ts = now
+		}
+		creAt := wr.CreatedAt
+		if creAt <= 0 {
+			creAt = ts
+		}
+		exRate := wr.ExchangeRateToCny
+		if exRate <= 0 {
+			exRate = 1
+		}
+		cur := wr.Currency
+		if cur == "" {
+			cur = "CNY"
+		}
+		_, err := tx.ExecContext(
+			ctx,
+			s.Rebind(`INSERT INTO t_wealth_repayment (
+				user_id, id, sync_id, account_id, account_kind, account_name, amount, principal_part, interest_part,
+				currency, exchange_rate_to_cny, occurred_date, is_prepayment, linked_value_record_id,
+				note, created_at, updated_at, deleted_at, version
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1)
+			ON CONFLICT (user_id, id) DO UPDATE SET
+				account_id = EXCLUDED.account_id,
+				account_kind = EXCLUDED.account_kind,
+				account_name = EXCLUDED.account_name,
+				amount = EXCLUDED.amount,
+				principal_part = EXCLUDED.principal_part,
+				interest_part = EXCLUDED.interest_part,
+				currency = EXCLUDED.currency,
+				exchange_rate_to_cny = EXCLUDED.exchange_rate_to_cny,
+				occurred_date = EXCLUDED.occurred_date,
+				is_prepayment = EXCLUDED.is_prepayment,
+				linked_value_record_id = EXCLUDED.linked_value_record_id,
+				note = EXCLUDED.note,
+				updated_at = EXCLUDED.updated_at,
+				deleted_at = 0,
+				version = t_wealth_repayment.version + 1`),
+			userID, wr.ID, ensureSyncID(wr.SyncID, "wrep", wr.ID), wr.AccountID, wr.AccountKind, wr.AccountName,
+			wr.Amount, wr.PrincipalPart, wr.InterestPart, cur, exRate, wr.OccurredDate,
+			boolToInt(wr.IsPrepayment), wr.LinkedValueRecordID, wr.Note, creAt, ts,
 		)
 		if err != nil {
 			return err
@@ -1083,7 +1360,7 @@ func (s *Store) GetFullBundle(ctx context.Context, userID string) (*models.Persi
 			Settings:                 delta.Settings,
 			ExchangeRates:            delta.ExchangeRates,
 			WallLayouts:              delta.WallLayouts,
-			Goods:                     nonNilSlice(delta.Goods),
+			Goods:                    nonNilSlice(delta.Goods),
 			GoodsUsage:               nonNilSlice(delta.GoodsUsage),
 			GoodsCategories:          nonNilSlice(delta.GoodsCategories),
 			Subscriptions:            nonNilSlice(delta.Subscriptions),
@@ -1092,6 +1369,8 @@ func (s *Store) GetFullBundle(ctx context.Context, userID string) (*models.Persi
 			SubscriptionPriceHistory: nonNilSlice(delta.SubscriptionPriceHistory),
 			Reminders:                nonNilSlice(delta.Reminders),
 			ValueRecords:             nonNilSlice(delta.ValueRecords),
+			WealthAccounts:           nonNilSlice(delta.WealthAccounts),
+			WealthRepayments:         nonNilSlice(delta.WealthRepayments),
 			MoodLogs:                 nonNilSlice(delta.MoodLogs),
 			TimeSlices:               nonNilSlice(delta.TimeSlices),
 			SeedItems:                nonNilSlice(delta.SeedItems),
@@ -1359,7 +1638,9 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 
 	// 10. Value Records
 	vRows, err := s.db.QueryContext(ctx, s.Rebind(`
-		SELECT id, sync_id, bill_type, amount, type, category, tags_json, note, image_path, created_at, updated_at, deleted_at
+		SELECT id, sync_id, bill_type, amount, type, category, tags_json, note, image_path,
+			is_auto_sync, sync_source_type, sync_account_id, sync_repayment_id,
+			created_at, updated_at, deleted_at
 		FROM t_value_record WHERE user_id = ? AND updated_at > ? ORDER BY created_at DESC, id DESC`), userID, sinceMs)
 	if err != nil {
 		return nil, err
@@ -1368,8 +1649,13 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 	for vRows.Next() {
 		var v models.ValueRecord
 		var tagsStr string
+		var autoSync int
 		var delAt int64
-		if err := vRows.Scan(&v.ID, &v.SyncID, &v.BillType, &v.Amount, &v.Type, &v.Category, &tagsStr, &v.Note, &v.ImagePath, &v.CreatedAt, &v.UpdatedAt, &delAt); err != nil {
+		if err := vRows.Scan(
+			&v.ID, &v.SyncID, &v.BillType, &v.Amount, &v.Type, &v.Category, &tagsStr, &v.Note, &v.ImagePath,
+			&autoSync, &v.SyncSourceType, &v.SyncAccountID, &v.SyncRepaymentID,
+			&v.CreatedAt, &v.UpdatedAt, &delAt,
+		); err != nil {
 			return nil, err
 		}
 		if delAt > 0 {
@@ -1378,9 +1664,75 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 			}
 			continue
 		}
+		v.IsAutoSync = intToBool(autoSync)
 		_ = json.Unmarshal([]byte(tagsStr), &v.Tags)
 		v.Tags = nonNilSlice(v.Tags)
 		resp.ValueRecords = append(resp.ValueRecords, v)
+	}
+
+	// 10b. Wealth Accounts
+	waRows, err := s.db.QueryContext(ctx, s.Rebind(`
+		SELECT id, sync_id, kind, subtype, name, institution, code, icon_name,
+			currency, exchange_rate_to_cny, principal, current_value, annual_rate, maturity_date,
+			credit_limit, used_balance, statement_day, total_principal, remaining_principal,
+			repayment_method, total_periods, paid_periods, monthly_payment, start_date, due_day,
+			status, sort_order, remarks, created_at, updated_at, delete_date, deleted_at
+		FROM t_wealth_account WHERE user_id = ? AND updated_at > ? ORDER BY sort_order ASC, id ASC`), userID, sinceMs)
+	if err != nil {
+		return nil, err
+	}
+	defer waRows.Close()
+	for waRows.Next() {
+		var wa models.WealthAccount
+		var delAt int64
+		if err := waRows.Scan(
+			&wa.ID, &wa.SyncID, &wa.Kind, &wa.Subtype, &wa.Name, &wa.Institution, &wa.Code, &wa.IconName,
+			&wa.Currency, &wa.ExchangeRateToCny, &wa.Principal, &wa.CurrentValue, &wa.AnnualRate, &wa.MaturityDate,
+			&wa.CreditLimit, &wa.UsedBalance, &wa.StatementDay, &wa.TotalPrincipal, &wa.RemainingPrincipal,
+			&wa.RepaymentMethod, &wa.TotalPeriods, &wa.PaidPeriods, &wa.MonthlyPayment, &wa.StartDate, &wa.DueDay,
+			&wa.Status, &wa.SortOrder, &wa.Remarks, &wa.CreatedAt, &wa.UpdatedAt, &wa.DeleteDate, &delAt,
+		); err != nil {
+			return nil, err
+		}
+		if delAt > 0 {
+			if sinceMs > 0 {
+				resp.Deletions = append(resp.Deletions, models.DeletedRecord{Table: "wealthAccounts", ID: wa.ID})
+			}
+			continue
+		}
+		resp.WealthAccounts = append(resp.WealthAccounts, wa)
+	}
+
+	// 10c. Wealth Repayments
+	wrRows, err := s.db.QueryContext(ctx, s.Rebind(`
+		SELECT id, sync_id, account_id, account_kind, account_name, amount, principal_part, interest_part,
+			currency, exchange_rate_to_cny, occurred_date, is_prepayment, linked_value_record_id,
+			note, created_at, updated_at, deleted_at
+		FROM t_wealth_repayment WHERE user_id = ? AND updated_at > ? ORDER BY occurred_date DESC, id DESC`), userID, sinceMs)
+	if err != nil {
+		return nil, err
+	}
+	defer wrRows.Close()
+	for wrRows.Next() {
+		var wr models.WealthRepaymentRecord
+		var prepay int
+		var delAt int64
+		if err := wrRows.Scan(
+			&wr.ID, &wr.SyncID, &wr.AccountID, &wr.AccountKind, &wr.AccountName,
+			&wr.Amount, &wr.PrincipalPart, &wr.InterestPart,
+			&wr.Currency, &wr.ExchangeRateToCny, &wr.OccurredDate, &prepay, &wr.LinkedValueRecordID,
+			&wr.Note, &wr.CreatedAt, &wr.UpdatedAt, &delAt,
+		); err != nil {
+			return nil, err
+		}
+		if delAt > 0 {
+			if sinceMs > 0 {
+				resp.Deletions = append(resp.Deletions, models.DeletedRecord{Table: "wealthRepayments", ID: wr.ID})
+			}
+			continue
+		}
+		wr.IsPrepayment = intToBool(prepay)
+		resp.WealthRepayments = append(resp.WealthRepayments, wr)
 	}
 
 	// 11. Mood Logs

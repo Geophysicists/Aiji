@@ -134,9 +134,9 @@ export interface SubscriptionPriceHistory {
 
 export interface ReminderRule {
   id: number;
-  sourceType: 'goods' | 'subscription';
+  sourceType: 'goods' | 'subscription' | 'wealth';
   sourceId: number;
-  eventType: 'warranty' | 'renewal' | 'trial_end';
+  eventType: 'warranty' | 'renewal' | 'trial_end' | 'credit_due' | 'loan_due' | 'wealth_maturity';
   enabled: boolean;
   daysBefore: number;
   reminderTime: string; // HH:mm
@@ -145,7 +145,11 @@ export interface ReminderRule {
   updatedAt: number;
 }
 
-export type ExpensePhilosophyType = 'gui' | 'xu' | 'fou' | 'later';
+export const REPAYMENT_SYNC_CATEGORY = '还贷与信用还款';
+
+export type LedgerRepaymentFilter = 'exclude_repay' | 'include_repay' | 'only_repay';
+
+export type ExpensePhilosophyType = 'gui' | 'xu' | 'fou' | 'later' | 'repay';
 export type IncomePhilosophyType = 'core' | 'sleep' | 'luck' | 'later';
 export type ValuePhilosophyType = ExpensePhilosophyType | IncomePhilosophyType;
 
@@ -158,7 +162,69 @@ export interface ValueRecord {
   tags: string[];
   note: string;
   imagePath?: string;
+  isAutoSync?: boolean;
+  syncSourceType?: 'credit_repayment' | 'loan_repayment' | string;
+  syncAccountId?: number | null;
+  syncRepaymentId?: number | null;
   createdAt: number; // timestamp ms
+}
+
+export type WealthAccountKind = 'investment' | 'credit' | 'loan';
+export type LoanRepaymentMethod = 'equal_payment' | 'equal_principal' | 'custom';
+export type WealthAccountStatus = 'active' | 'settled' | 'archived';
+
+export interface WealthAccount {
+  id: number;
+  kind: WealthAccountKind;
+  subtype: string; // 基金/ETF, 股票/权益, 活期/货币, 定期/国债, 银行信用卡, 消费信用分期, 房贷按揭, 车贷, 消费贷/其他
+  name: string;
+  institution: string;
+  code?: string;
+  iconName: string;
+  currency: CurrencyCode;
+  exchangeRateToCny: number;
+  // Investment fields
+  principal: number; // 投入本金
+  currentValue: number; // 当前总市值/余额
+  annualRate: number; // 参考年化收益率 / 贷款年利率 (%)
+  maturityDate?: string | null; // 到期日 YYYY-MM-DD
+  // Credit fields
+  creditLimit: number; // 授信总额度
+  usedBalance: number; // 当前已用待还余额
+  statementDay?: number | null; // 每月账单日 1-31
+  // Loan fields
+  totalPrincipal: number; // 贷款原始本金
+  remainingPrincipal: number; // 当前剩余待还本金
+  repaymentMethod?: LoanRepaymentMethod;
+  totalPeriods: number;
+  paidPeriods: number;
+  monthlyPayment: number; // 预计每期应还额
+  startDate?: string;
+  dueDay?: number | null; // 每月还款扣款日 1-31 (信用与贷款共用)
+  // Common
+  status: WealthAccountStatus;
+  sortOrder: number;
+  remarks: string;
+  createdAt: number;
+  updatedAt: number;
+  deleteDate?: string | null;
+}
+
+export interface WealthRepaymentRecord {
+  id: number;
+  accountId: number;
+  accountKind: 'credit' | 'loan';
+  accountName: string;
+  amount: number; // 原币本期实还总额 (= principalPart + interestPart)
+  principalPart: number; // 抵扣本金/账单额
+  interestPart: number; // 利息/手续费
+  currency: CurrencyCode;
+  exchangeRateToCny: number;
+  occurredDate: string; // YYYY-MM-DD
+  isPrepayment: boolean; // 是否提前还本
+  linkedValueRecordId: number; // 自动同步生成的价值账本支出 ID
+  note: string;
+  createdAt: number;
 }
 
 export interface MoodLog {

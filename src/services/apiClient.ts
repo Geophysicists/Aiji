@@ -14,6 +14,8 @@ import {
   TimeSlice,
   ValueRecord,
   WallLayoutConfig,
+  WealthAccount,
+  WealthRepaymentRecord,
   WorkbenchSettings,
 } from '../types/models';
 
@@ -38,6 +40,8 @@ export interface DeletedRecord {
     | 'subscriptionPriceHistory'
     | 'reminders'
     | 'valueRecords'
+    | 'wealthAccounts'
+    | 'wealthRepayments'
     | 'moodLogs'
     | 'timeSlices'
     | 'seedItems';
@@ -58,6 +62,8 @@ export interface SyncPushPayload {
   subscriptionPriceHistory?: SubscriptionPriceHistory[];
   reminders?: ReminderRule[];
   valueRecords?: ValueRecord[];
+  wealthAccounts?: WealthAccount[];
+  wealthRepayments?: WealthRepaymentRecord[];
   moodLogs?: MoodLog[];
   timeSlices?: TimeSlice[];
   seedItems?: SeedCoolingItem[];

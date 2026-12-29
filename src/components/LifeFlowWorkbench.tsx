@@ -2,10 +2,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRightCircle,
+  ArrowUpRight,
   Clock,
   Eye,
+  Filter,
   Heart,
   Link2,
+  Lock,
   Plus,
   Scissors,
   ShoppingBag,
@@ -19,11 +22,14 @@ import {
 import {
   ExpensePhilosophyType,
   IncomePhilosophyType,
+  LedgerRepaymentFilter,
+  REPAYMENT_SYNC_CATEGORY,
   SeedCoolingItem,
   ValuePhilosophyType,
+  ValueRecord,
 } from '../types/models';
 import { useWorkbench } from '../store/WorkbenchContext';
-import { formatMoney } from '../utils/calculators';
+import { formatMoney, isRepaymentValueRecord } from '../utils/calculators';
 import { resolveIconUrl } from '../data/iconCatalog';
 
 export type LifeFlowSubTab = 'overview' | 'ledger' | 'cooling' | 'time' | 'mood';
@@ -31,6 +37,7 @@ export type LifeFlowSubTab = 'overview' | 'ledger' | 'cooling' | 'time' | 'mood'
 interface Props {
   activeSubTab?: LifeFlowSubTab;
   onChangeSubTab?: (tab: LifeFlowSubTab) => void;
+  onJumpToWealth?: () => void;
 }
 
 const EXPENSE_PHILOSOPHIES: Array<{
@@ -97,6 +104,16 @@ const INCOME_PHILOSOPHIES: Array<{
   },
 ];
 
+const PRESET_EXPENSE_CATEGORIES = [
+  '餐饮三餐',
+  '居住房租',
+  '通勤交通',
+  '书籍学习',
+  '运动健康',
+  '数码办公',
+  '冲动网购',
+];
+
 const REASON_TAGS = ['😍 颜值高', '🏠 刚需', '💻 生产力升级', '📉 等降价', '🎁 礼物', '💓 心动'];
 const TRIGGER_REASONS = [
   '💸 限时打折',
@@ -112,6 +129,7 @@ const MOOD_EMOJIS = ['🌿', '✨', '😊', '🤔', '😮‍💨', '🌧️', '�
 export const LifeFlowWorkbench: React.FC<Props> = ({
   activeSubTab = 'overview',
   onChangeSubTab,
+  onJumpToWealth,
 }) => {
   const {
     valueRecords,
@@ -150,10 +168,11 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
     return () => clearInterval(timer);
   }, []);
 
-  // Time Range Filter
+  // Time Range Filter + Repayment Inclusion Filter
   const [rangePreset, setRangePreset] = useState<'today' | 'week' | 'month' | 'all' | 'custom'>('month');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
+  const [repayFilter, setRepayFilter] = useState<LedgerRepaymentFilter>('include_repay');
 
   const inRange = (ts: number): boolean => {
     if (rangePreset === 'all') return true;
@@ -177,10 +196,24 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
     return true;
   };
 
-  const filteredValues = useMemo(
+  const inRangeValues = useMemo(
     () => valueRecords.filter((r) => inRange(r.createdAt)).sort((a, b) => b.createdAt - a.createdAt),
     [valueRecords, rangePreset, customStart, customEnd]
   );
+
+  const filteredValues = useMemo(() => {
+    return inRangeValues.filter((r) => {
+      if (repayFilter === 'only_repay') {
+        return r.billType === '支出' && isRepaymentValueRecord(r);
+      }
+      if (repayFilter === 'exclude_repay') {
+        if (r.billType === '支出' && isRepaymentValueRecord(r)) return false;
+        return true;
+      }
+      return true;
+    });
+  }, [inRangeValues, repayFilter]);
+
   const filteredMoods = useMemo(
     () => moodLogs.filter((m) => inRange(m.createdAt)).sort((a, b) => b.createdAt - a.createdAt),
     [moodLogs, rangePreset, customStart, customEnd]
@@ -220,11 +253,31 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
   const [moodText, setMoodText] = useState('');
   const [peekedMoodIds, setPeekedMoodIds] = useState<number[]>([]);
 
-  // Totals
-  const periodExpense = filteredValues
-    .filter((v) => v.billType === '支出')
-    .reduce((a, b) => a + b.amount, 0);
-  const periodIncome = filteredValues
+  // Separate Everyday Expense vs Repayment Expense Totals within selected time range
+  const dailyExpenseTotal = useMemo(
+    () =>
+      inRangeValues
+        .filter((v) => v.billType === '支出' && !isRepaymentValueRecord(v))
+        .reduce((a, b) => a + b.amount, 0),
+    [inRangeValues]
+  );
+  const repayExpenseTotal = useMemo(
+    () =>
+      inRangeValues
+        .filter((v) => v.billType === '支出' && isRepaymentValueRecord(v))
+        .reduce((a, b) => a + b.amount, 0),
+    [inRangeValues]
+  );
+  const allExpenseTotal = dailyExpenseTotal + repayExpenseTotal;
+
+  const periodExpense =
+    repayFilter === 'exclude_repay'
+      ? dailyExpenseTotal
+      : repayFilter === 'only_repay'
+      ? repayExpenseTotal
+      : allExpenseTotal;
+
+  const periodIncome = inRangeValues
     .filter((v) => v.billType === '收入')
     .reduce((a, b) => a + b.amount, 0);
   const totalSavedByCooling = seedItems
@@ -245,7 +298,6 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
     else if (raw.includes('pinduoduo') || raw.includes('yangkeduo')) setSeedChannel('拼多多');
     else if (raw.includes('apple.com')) setSeedChannel('Apple 官网');
 
-    // Extract title from share text like "【京东】Sony耳机 ¥1980 https://..."
     const textBeforeUrl = raw.replace(/https?:\/\/\S+/g, '').replace(/[【】[\]]/g, ' ').trim();
     if (textBeforeUrl && !seedTitle) {
       const priceInShare = textBeforeUrl.match(/[¥￥]\s*(\d+(?:\.\d{1,2})?)/);
@@ -256,19 +308,29 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
     notify('已尝试从分享口令/链接提取渠道与商品信息，请核对价格');
   };
 
-  const renderPhilosophyBadge = (bill: '支出' | '收入', type: ValuePhilosophyType) => {
-    const list = bill === '支出' ? EXPENSE_PHILOSOPHIES : INCOME_PHILOSOPHIES;
-    const found = list.find((x) => x.id === type);
+  const renderPhilosophyBadge = (rec: Pick<ValueRecord, 'billType' | 'type' | 'isAutoSync' | 'category'>) => {
+    if (rec.billType === '支出' && isRepaymentValueRecord(rec)) {
+      return <span className="badge badge-repay">🏦 还 · 债务履约</span>;
+    }
+    const list = rec.billType === '支出' ? EXPENSE_PHILOSOPHIES : INCOME_PHILOSOPHIES;
+    const found = list.find((x) => x.id === rec.type);
     return (
       <span className={`badge ${found?.badgeClass || 'badge-xu'}`}>
-        {found?.label || type}
+        {found?.label || rec.type}
       </span>
     );
   };
 
+  const expenseLabelTitle =
+    repayFilter === 'exclude_repay'
+      ? '期间日常支出 (不含还贷)'
+      : repayFilter === 'only_repay'
+      ? '期间还贷与信用还款支出'
+      : '期间总支出 (含还贷)';
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      {/* Sub-navigation & Date Range Bar */}
+      {/* Sub-navigation, Time Range & Repayment Filter Bar */}
       <div className="filter-toolbar" style={{ marginBottom: 0 }}>
         <div className="segmented-bar">
           <button
@@ -309,7 +371,7 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
         </div>
 
         <div className="filter-group">
-          <div className="segmented-bar">
+          <div className="segmented-bar" title="统计时间范围">
             {(
               [
                 ['today', '今日'],
@@ -329,8 +391,9 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
               </button>
             ))}
           </div>
+
           {rangePreset === 'custom' && (
-            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
               <input
                 type="date"
                 className="input-field tabular"
@@ -348,19 +411,73 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
               />
             </div>
           )}
+
+          {/* Repayment Filter alongside Time Filter */}
+          {(tab === 'overview' || tab === 'ledger') && (
+            <div className="segmented-bar" title="选择是否将还款支出计入价值账本统计">
+              <button
+                type="button"
+                className={`segmented-tab ${repayFilter === 'exclude_repay' ? 'active' : ''}`}
+                onClick={() => setRepayFilter('exclude_repay')}
+              >
+                <Filter size={12} /> 日常支出(不含还贷)
+              </button>
+              <button
+                type="button"
+                className={`segmented-tab ${repayFilter === 'include_repay' ? 'active' : ''}`}
+                onClick={() => setRepayFilter('include_repay')}
+              >
+                全部支出(含还贷)
+              </button>
+              <button
+                type="button"
+                className={`segmented-tab ${repayFilter === 'only_repay' ? 'active' : ''}`}
+                onClick={() => setRepayFilter('only_repay')}
+              >
+                仅看还贷
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
       {/* Summary Strip */}
       <div className="summary-strip" style={{ marginBottom: 0 }}>
         <div className="stat-card" onClick={() => switchTab('ledger')} style={{ cursor: 'pointer' }}>
-          <span className="stat-label">期间价值账本支出 / 收入</span>
-          <span className="stat-value tabular">
+          <span className="stat-label">
+            <span>{expenseLabelTitle}</span>
+            {repayFilter === 'exclude_repay' && repayExpenseTotal > 0 && (
+              <span className="badge badge-neutral">已剔除还贷</span>
+            )}
+            {repayFilter === 'only_repay' && (
+              <span className="badge badge-repay">仅看还贷</span>
+            )}
+          </span>
+          <span
+            className="stat-value tabular"
+            style={{
+              color: repayFilter === 'only_repay' ? 'var(--color-repay)' : 'var(--text-primary)',
+            }}
+          >
             {formatMoney(periodExpense, 'CNY')}
           </span>
           <span className="stat-sub tabular">
-            同期收入 {formatMoney(periodIncome, 'CNY')} · 结余{' '}
-            {formatMoney(periodIncome - periodExpense, 'CNY')}
+            {repayFilter === 'only_repay' ? (
+              <>
+                日常支出 {formatMoney(dailyExpenseTotal, 'CNY')} · 占总支出{' '}
+                {allExpenseTotal > 0 ? Math.round((repayExpenseTotal / allExpenseTotal) * 100) : 0}%
+              </>
+            ) : repayFilter === 'exclude_repay' ? (
+              <>
+                还贷支出 {formatMoney(repayExpenseTotal, 'CNY')} · 收入 {formatMoney(periodIncome, 'CNY')} · 日常结余{' '}
+                {formatMoney(periodIncome - dailyExpenseTotal, 'CNY')}
+              </>
+            ) : (
+              <>
+                日常 {formatMoney(dailyExpenseTotal, 'CNY')} + 还贷 {formatMoney(repayExpenseTotal, 'CNY')} · 结余{' '}
+                {formatMoney(periodIncome - allExpenseTotal, 'CNY')}
+              </>
+            )}
           </span>
         </div>
 
@@ -399,12 +516,23 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
       {/* 1. OVERVIEW TIMELINE */}
       {tab === 'overview' && (
         <div className="surface-card">
-          <h3 style={{ margin: '0 0 14px', fontSize: 16 }}>日常消费、时间与心境流向时间线</h3>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
+            <h3 style={{ margin: 0, fontSize: 16 }}>日常消费、时间与心境流向时间线</h3>
+            {repayFilter !== 'include_repay' && (
+              <span className="badge badge-repay">
+                {repayFilter === 'exclude_repay' ? '当前已过滤还贷支出（仅看日常）' : '当前仅展示还贷同步支出'}
+              </span>
+            )}
+          </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {[
               ...filteredValues.map((v) => ({ kind: 'value' as const, ts: v.createdAt, data: v })),
-              ...filteredTimes.map((t) => ({ kind: 'time' as const, ts: t.createdAt, data: t })),
-              ...filteredMoods.map((m) => ({ kind: 'mood' as const, ts: m.createdAt, data: m })),
+              ...(repayFilter === 'only_repay'
+                ? []
+                : [
+                    ...filteredTimes.map((t) => ({ kind: 'time' as const, ts: t.createdAt, data: t })),
+                    ...filteredMoods.map((m) => ({ kind: 'mood' as const, ts: m.createdAt, data: m })),
+                  ]),
             ]
               .sort((a, b) => b.ts - a.ts)
               .map((entry, idx) => (
@@ -414,17 +542,35 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                   style={{
                     padding: '12px 14px',
                     borderRadius: 12,
-                    border: '1px solid var(--border-subtle)',
+                    border:
+                      entry.kind === 'value' && isRepaymentValueRecord(entry.data)
+                        ? '1px solid color-mix(in srgb, var(--color-repay) 30%, var(--border-subtle))'
+                        : '1px solid var(--border-subtle)',
+                    background:
+                      entry.kind === 'value' && isRepaymentValueRecord(entry.data)
+                        ? 'var(--color-repay-bg)'
+                        : undefined,
                   }}
                 >
                   {entry.kind === 'value' && (
                     <>
                       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, minWidth: 0, flex: 1 }}>
-                        {renderPhilosophyBadge(entry.data.billType, entry.data.type)}
+                        {renderPhilosophyBadge(entry.data)}
                         <div style={{ minWidth: 0 }}>
-                          <div style={{ fontWeight: 600, wordBreak: 'break-word' }}>
-                            [{entry.data.billType}] {entry.data.category}{' '}
-                            {entry.data.note ? `· ${entry.data.note}` : ''}
+                          <div style={{ fontWeight: 600, wordBreak: 'break-word', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <span>
+                              [{entry.data.billType}] {entry.data.category}
+                            </span>
+                            {isRepaymentValueRecord(entry.data) && (
+                              <span className="badge badge-neutral">
+                                <Lock size={10} /> 自动同步 · 只读
+                              </span>
+                            )}
+                            {entry.data.note && (
+                              <span style={{ fontWeight: 500, color: 'var(--text-secondary)' }}>
+                                · {entry.data.note}
+                              </span>
+                            )}
                           </div>
                           <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                             {new Date(entry.ts).toLocaleString('zh-CN')}
@@ -438,6 +584,8 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                           color:
                             entry.data.billType === '收入'
                               ? 'var(--color-gui)'
+                              : isRepaymentValueRecord(entry.data)
+                              ? 'var(--color-repay)'
                               : 'var(--text-primary)',
                         }}
                       >
@@ -513,7 +661,7 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
         </div>
       )}
 
-      {/* 2. VALUE LEDGER (值/需/耗 & 主/复/偶) */}
+      {/* 2. VALUE LEDGER (值/需/耗 & 主/复/偶 + 锁定还贷自动同步类目) */}
       {tab === 'ledger' && (
         <div className="split-sidebar-left">
           <form
@@ -523,6 +671,13 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
               const amt = Number(valAmount);
               if (!(amt > 0)) {
                 notify('请输入大于 0 的金额', 'error');
+                return;
+              }
+              if (valCategory.trim() === REPAYMENT_SYNC_CATEGORY) {
+                notify(
+                  `「${REPAYMENT_SYNC_CATEGORY}」为只读自动同步类目，不可手动录入，请前往「财富账户」打卡还款自动生成`,
+                  'error'
+                );
                 return;
               }
               saveValueRecord({
@@ -614,12 +769,73 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
 
             <div className="form-field">
               <label className="form-label">账本分类</label>
+              {billType === '支出' && (
+                <div className="chip-scroll-bar" style={{ marginBottom: 4 }}>
+                  {PRESET_EXPENSE_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      className={`pill-chip ${valCategory === cat ? 'active' : ''}`}
+                      onClick={() => setValCategory(cat)}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="pill-chip"
+                    style={{
+                      background: 'var(--color-repay-bg)',
+                      color: 'var(--color-repay)',
+                      borderColor: 'color-mix(in srgb, var(--color-repay) 30%, transparent)',
+                      cursor: onJumpToWealth ? 'pointer' : 'not-allowed',
+                    }}
+                    title="只读自动同步类目：不可手动编辑，点击前往财富账户打卡还款自动生成"
+                    onClick={() => {
+                      notify(
+                        `「${REPAYMENT_SYNC_CATEGORY}」为只读自动同步类目，不可手动录入，请在「财富账户」打卡还款自动生成`,
+                        'info'
+                      );
+                      onJumpToWealth?.();
+                    }}
+                  >
+                    <Lock size={11} /> {REPAYMENT_SYNC_CATEGORY} (自动同步)
+                  </button>
+                </div>
+              )}
               <input
                 className="input-field"
                 value={valCategory}
                 onChange={(e) => setValCategory(e.target.value)}
                 placeholder={billType === '支出' ? '如：书籍学习、餐饮、通勤、房租' : '如：主业薪资、股息理财、稿费'}
               />
+              {billType === '支出' && (
+                <div
+                  style={{
+                    marginTop: 4,
+                    padding: '8px 10px',
+                    borderRadius: 8,
+                    background: 'var(--color-repay-bg)',
+                    fontSize: 11.5,
+                    color: 'var(--text-secondary)',
+                    lineHeight: 1.5,
+                  }}
+                >
+                  <Lock
+                    size={11}
+                    style={{
+                      display: 'inline',
+                      verticalAlign: '-1px',
+                      marginRight: 4,
+                      color: 'var(--color-repay)',
+                    }}
+                  />
+                  <strong style={{ color: 'var(--color-repay)' }}>
+                    「{REPAYMENT_SYNC_CATEGORY}」
+                  </strong>{' '}
+                  已锁定为财富账户还款自动同步专属类目，不可手动输入或编辑。
+                </div>
+              )}
             </div>
 
             <div className="form-field">
@@ -632,66 +848,226 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
               />
             </div>
 
-            <button type="submit" className="btn btn-primary">
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={valCategory.trim() === REPAYMENT_SYNC_CATEGORY}
+            >
               <Plus size={15} /> 记入价值账本
             </button>
           </form>
 
           <div className="surface-card">
-            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 6, marginBottom: 12 }}>
-              <h3 style={{ margin: 0, fontSize: 16 }}>账本历史明细 ({filteredValues.length})</h3>
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                原则：压缩「耗」，控制「需」，壮大「值」；筑牢「主」，培育「复」，平常心看「偶」
-              </span>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {filteredValues.map((v) => (
-                <div
-                  key={v.id}
-                  className="timeline-row"
-                  style={{
-                    padding: '12px 14px',
-                    borderRadius: 10,
-                    border: '1px solid var(--border-subtle)',
-                  }}
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 16 }}>账本历史明细 ({filteredValues.length})</h3>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                  点击下方卡片可随时切换「日常支出」与「还贷支出」独立核算视图
+                </div>
+              </div>
+              <div className="segmented-bar">
+                <button
+                  type="button"
+                  className={`segmented-tab ${repayFilter === 'exclude_repay' ? 'active' : ''}`}
+                  onClick={() => setRepayFilter('exclude_repay')}
                 >
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      {renderPhilosophyBadge(v.billType, v.type)}
-                      <strong>{v.category}</strong>
-                      <span style={{ fontSize: 12, color: 'var(--text-muted)' }} className="tabular">
-                        {new Date(v.createdAt).toLocaleDateString('zh-CN')}
-                      </span>
-                    </div>
-                    {v.note && (
-                      <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 4, wordBreak: 'break-word' }}>
-                        {v.note}
-                      </div>
-                    )}
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
-                    <strong
-                      className="tabular"
+                  日常(不含还贷)
+                </button>
+                <button
+                  type="button"
+                  className={`segmented-tab ${repayFilter === 'include_repay' ? 'active' : ''}`}
+                  onClick={() => setRepayFilter('include_repay')}
+                >
+                  全部(含还贷)
+                </button>
+                <button
+                  type="button"
+                  className={`segmented-tab ${repayFilter === 'only_repay' ? 'active' : ''}`}
+                  onClick={() => setRepayFilter('only_repay')}
+                >
+                  仅还贷
+                </button>
+              </div>
+            </div>
+
+            {/* Interactive 3-way Comparison Strip (Daily vs Repay vs Total) */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))',
+                gap: 10,
+                marginBottom: 14,
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setRepayFilter('exclude_repay')}
+                style={{
+                  textAlign: 'left',
+                  padding: '10px 12px',
+                  borderRadius: 10,
+                  border:
+                    repayFilter === 'exclude_repay'
+                      ? '2px solid var(--accent-primary)'
+                      : '1px solid var(--border-subtle)',
+                  background:
+                    repayFilter === 'exclude_repay' ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                  cursor: 'pointer',
+                }}
+              >
+                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                  日常支出 (不含还贷)
+                </div>
+                <div className="tabular" style={{ fontSize: 16, fontWeight: 700, marginTop: 2 }}>
+                  {formatMoney(dailyExpenseTotal, 'CNY')}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setRepayFilter('only_repay')}
+                style={{
+                  textAlign: 'left',
+                  padding: '10px 12px',
+                  borderRadius: 10,
+                  border:
+                    repayFilter === 'only_repay'
+                      ? '2px solid var(--color-repay)'
+                      : '1px solid var(--border-subtle)',
+                  background:
+                    repayFilter === 'only_repay' ? 'var(--color-repay-bg)' : 'var(--bg-subtle)',
+                  cursor: 'pointer',
+                }}
+              >
+                <div style={{ fontSize: 11.5, color: 'var(--color-repay)', fontWeight: 600 }}>
+                  🔒 还贷与信用还款
+                </div>
+                <div
+                  className="tabular"
+                  style={{ fontSize: 16, fontWeight: 700, marginTop: 2, color: 'var(--color-repay)' }}
+                >
+                  {formatMoney(repayExpenseTotal, 'CNY')}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setRepayFilter('include_repay')}
+                style={{
+                  textAlign: 'left',
+                  padding: '10px 12px',
+                  borderRadius: 10,
+                  border:
+                    repayFilter === 'include_repay'
+                      ? '2px solid var(--accent-primary)'
+                      : '1px solid var(--border-subtle)',
+                  background:
+                    repayFilter === 'include_repay' ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                  cursor: 'pointer',
+                }}
+              >
+                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                  全部总支出 (含还贷)
+                </div>
+                <div className="tabular" style={{ fontSize: 16, fontWeight: 700, marginTop: 2 }}>
+                  {formatMoney(allExpenseTotal, 'CNY')}
+                </div>
+              </button>
+            </div>
+
+            {filteredValues.length === 0 ? (
+              <div className="empty-state">
+                <div style={{ fontSize: 24 }}>📒</div>
+                <div style={{ fontWeight: 600 }}>当前时间与筛选条件下暂无账本记录</div>
+                <div style={{ fontSize: 12 }}>
+                  可切换上方时间范围或切换「日常支出 / 全部支出 / 仅看还贷」筛选器
+                </div>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {filteredValues.map((v) => {
+                  const lockedRepay = isRepaymentValueRecord(v);
+                  return (
+                    <div
+                      key={v.id}
+                      className="timeline-row"
                       style={{
-                        fontSize: 15.5,
-                        color: v.billType === '收入' ? 'var(--color-gui)' : 'var(--text-primary)',
+                        padding: '12px 14px',
+                        borderRadius: 10,
+                        border: lockedRepay
+                          ? '1px solid color-mix(in srgb, var(--color-repay) 28%, var(--border-subtle))'
+                          : '1px solid var(--border-subtle)',
+                        background: lockedRepay ? 'var(--color-repay-bg)' : undefined,
                       }}
                     >
-                      {v.billType === '收入' ? '+' : '-'}
-                      {formatMoney(v.amount, 'CNY')}
-                    </strong>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      style={{ width: 28, height: 28 }}
-                      onClick={() => deleteValueRecord(v.id)}
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          {renderPhilosophyBadge(v)}
+                          <strong>{v.category}</strong>
+                          {lockedRepay && (
+                            <span className="badge badge-neutral">
+                              <Lock size={10} /> 自动同步 · 不可编辑
+                            </span>
+                          )}
+                          <span style={{ fontSize: 12, color: 'var(--text-muted)' }} className="tabular">
+                            {new Date(v.createdAt).toLocaleDateString('zh-CN')}
+                          </span>
+                        </div>
+                        {v.note && (
+                          <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 4, wordBreak: 'break-word' }}>
+                            {v.note}
+                          </div>
+                        )}
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+                        <strong
+                          className="tabular"
+                          style={{
+                            fontSize: 15.5,
+                            color:
+                              v.billType === '收入'
+                                ? 'var(--color-gui)'
+                                : lockedRepay
+                                ? 'var(--color-repay)'
+                                : 'var(--text-primary)',
+                          }}
+                        >
+                          {v.billType === '收入' ? '+' : '-'}
+                          {formatMoney(v.amount, 'CNY')}
+                        </strong>
+                        {lockedRepay ? (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            style={{ padding: '4px 8px', fontSize: 11.5 }}
+                            title="只读自动同步记录，点击前往财富账户管理还款流水"
+                            onClick={() => {
+                              if (onJumpToWealth) {
+                                onJumpToWealth();
+                              } else {
+                                deleteValueRecord(v.id);
+                              }
+                            }}
+                          >
+                            <Lock size={11} /> {onJumpToWealth ? '财富账户' : '只读'}
+                            {onJumpToWealth && <ArrowUpRight size={11} />}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{ width: 28, height: 28 }}
+                            onClick={() => deleteValueRecord(v.id)}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}

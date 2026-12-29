@@ -8,6 +8,7 @@ import {
   GoodsUsageRecord,
   MoodLog,
   ReminderRule,
+  REPAYMENT_SYNC_CATEGORY,
   SeedCoolingItem,
   SubscriptionCategory,
   SubscriptionItem,
@@ -16,6 +17,8 @@ import {
   TimeSlice,
   ValueRecord,
   WallLayoutConfig,
+  WealthAccount,
+  WealthRepaymentRecord,
   WorkbenchSettings,
 } from '../types/models';
 import {
@@ -34,8 +37,16 @@ import {
   SAMPLE_SUBSCRIPTIONS,
   SAMPLE_TIME_SLICES,
   SAMPLE_VALUE_RECORDS,
+  SAMPLE_WEALTH_ACCOUNTS,
+  SAMPLE_WEALTH_REPAYMENTS,
 } from '../data/seedData';
-import { todayISO } from '../utils/calculators';
+import {
+  estimateLoanInstallment,
+  formatMoney,
+  isRepaymentValueRecord,
+  parseLocalDate,
+  todayISO,
+} from '../utils/calculators';
 import {
   aijiApi,
   setAuthToken,
@@ -61,6 +72,8 @@ export interface PersistedBundle {
   subscriptionPriceHistory: SubscriptionPriceHistory[];
   reminders: ReminderRule[];
   valueRecords: ValueRecord[];
+  wealthAccounts: WealthAccount[];
+  wealthRepayments: WealthRepaymentRecord[];
   moodLogs: MoodLog[];
   timeSlices: TimeSlice[];
   seedItems: SeedCoolingItem[];
@@ -90,6 +103,9 @@ interface WorkbenchContextValue {
   subscriptionPriceHistory: SubscriptionPriceHistory[];
   reminders: ReminderRule[];
   valueRecords: ValueRecord[];
+  wealthAccounts: WealthAccount[];
+  activeWealthAccounts: WealthAccount[];
+  wealthRepayments: WealthRepaymentRecord[];
   moodLogs: MoodLog[];
   timeSlices: TimeSlice[];
   seedItems: SeedCoolingItem[];
@@ -150,6 +166,29 @@ interface WorkbenchContextValue {
   ) => void;
   deleteSubscriptionPayment: (paymentId: number) => void;
 
+  // Wealth Accounts & Auto-Synced Repayments
+  saveWealthAccount: (
+    account: Omit<WealthAccount, 'id' | 'sortOrder' | 'createdAt' | 'updatedAt'> & {
+      id?: number;
+      sortOrder?: number;
+    },
+    reminderCfg?: { enabled: boolean; daysBefore: number; reminderTime: string }
+  ) => WealthAccount;
+  quickUpdateWealthBalance: (
+    accountId: number,
+    patch: { currentValue?: number; principal?: number; usedBalance?: number }
+  ) => void;
+  deleteWealthAccount: (id: number) => void;
+  recordWealthRepayment: (input: {
+    accountId: number;
+    principalPart: number;
+    interestPart: number;
+    occurredDate: string;
+    isPrepayment: boolean;
+    note: string;
+  }) => WealthRepaymentRecord | null;
+  revokeWealthRepayment: (repaymentId: number) => void;
+
   // Life Flow
   saveValueRecord: (rec: Omit<ValueRecord, 'id'> & { id?: number }) => void;
   deleteValueRecord: (id: number) => void;
@@ -204,6 +243,8 @@ function normalizeBundle(parsed: Partial<PersistedBundle>): PersistedBundle {
     subscriptionPriceHistory: parsed.subscriptionPriceHistory || [],
     reminders: parsed.reminders || [],
     valueRecords: parsed.valueRecords || [],
+    wealthAccounts: parsed.wealthAccounts || [],
+    wealthRepayments: parsed.wealthRepayments || [],
     moodLogs: parsed.moodLogs || [],
     timeSlices: parsed.timeSlices || [],
     seedItems: parsed.seedItems || [],
@@ -239,6 +280,8 @@ function createInitialLocalState(): PersistedBundle {
     subscriptionPriceHistory: SAMPLE_PRICE_HISTORY,
     reminders: SAMPLE_REMINDERS,
     valueRecords: SAMPLE_VALUE_RECORDS,
+    wealthAccounts: SAMPLE_WEALTH_ACCOUNTS,
+    wealthRepayments: SAMPLE_WEALTH_REPAYMENTS,
     moodLogs: SAMPLE_MOOD_LOGS,
     timeSlices: SAMPLE_TIME_SLICES,
     seedItems: SAMPLE_SEED_ITEMS,
@@ -364,6 +407,8 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       Boolean(delta.subscriptionPriceHistory?.length) ||
       Boolean(delta.reminders?.length) ||
       Boolean(delta.valueRecords?.length) ||
+      Boolean(delta.wealthAccounts?.length) ||
+      Boolean(delta.wealthRepayments?.length) ||
       Boolean(delta.moodLogs?.length) ||
       Boolean(delta.timeSlices?.length) ||
       Boolean(delta.seedItems?.length) ||
@@ -420,6 +465,16 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         prev.valueRecords,
         delta.valueRecords,
         delByTable('valueRecords')
+      ),
+      wealthAccounts: mergeById(
+        prev.wealthAccounts,
+        delta.wealthAccounts,
+        delByTable('wealthAccounts')
+      ).sort((a, b) => a.sortOrder - b.sortOrder),
+      wealthRepayments: mergeById(
+        prev.wealthRepayments,
+        delta.wealthRepayments,
+        delByTable('wealthRepayments')
       ),
       moodLogs: mergeById(prev.moodLogs, delta.moodLogs, delByTable('moodLogs')),
       timeSlices: mergeById(prev.timeSlices, delta.timeSlices, delByTable('timeSlices')),
@@ -498,6 +553,11 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const activeSubscriptions = useMemo(
     () => bundle.subscriptions.filter((s) => !s.deleteDate),
     [bundle.subscriptions]
+  );
+
+  const activeWealthAccounts = useMemo(
+    () => bundle.wealthAccounts.filter((w) => !w.deleteDate),
+    [bundle.wealthAccounts]
   );
 
   const awardMissionIfEligible = (
@@ -1089,7 +1149,349 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     notify('账单记录已删除，累计金额已同步更新', 'info');
   };
 
+  /* ---------------- WEALTH ACCOUNTS & AUTO-SYNCED REPAYMENTS ---------------- */
+
+  const saveWealthAccount: WorkbenchContextValue['saveWealthAccount'] = (
+    accInput,
+    reminderCfg
+  ) => {
+    const nowTs = Date.now();
+    const nextId = accInput.id ?? Math.max(900, ...bundle.wealthAccounts.map((w) => w.id)) + 1;
+    const prevAcc = bundle.wealthAccounts.find((w) => w.id === nextId);
+    const maxSort = Math.max(0, ...bundle.wealthAccounts.map((w) => w.sortOrder || 0));
+
+    const savedAcc: WealthAccount = {
+      ...accInput,
+      id: nextId,
+      sortOrder: accInput.sortOrder ?? prevAcc?.sortOrder ?? maxSort + 1,
+      createdAt: prevAcc ? prevAcc.createdAt : nowTs,
+      updatedAt: nowTs,
+    };
+
+    let nextReminders = [...bundle.reminders];
+    const touchedReminders: ReminderRule[] = [];
+    if (reminderCfg) {
+      const evType: ReminderRule['eventType'] =
+        savedAcc.kind === 'investment'
+          ? 'wealth_maturity'
+          : savedAcc.kind === 'credit'
+          ? 'credit_due'
+          : 'loan_due';
+      const idx = nextReminders.findIndex(
+        (r) => r.sourceType === 'wealth' && r.sourceId === nextId
+      );
+      const hasTrigger =
+        savedAcc.status === 'active' &&
+        (savedAcc.kind === 'investment'
+          ? Boolean(savedAcc.maturityDate)
+          : Boolean(savedAcc.dueDay && savedAcc.dueDay >= 1));
+
+      if (reminderCfg.enabled && hasTrigger) {
+        const rule: ReminderRule = {
+          id: idx >= 0 ? nextReminders[idx].id : nowTs + Math.floor(Math.random() * 1000),
+          sourceType: 'wealth',
+          sourceId: nextId,
+          eventType: evType,
+          enabled: true,
+          daysBefore: reminderCfg.daysBefore,
+          reminderTime: reminderCfg.reminderTime,
+          createdAt: idx >= 0 ? nextReminders[idx].createdAt : nowTs,
+          updatedAt: nowTs,
+        };
+        if (idx >= 0) nextReminders[idx] = rule;
+        else nextReminders.push(rule);
+        touchedReminders.push(rule);
+      } else if (idx >= 0) {
+        const dis = { ...nextReminders[idx], enabled: false, updatedAt: nowTs };
+        nextReminders[idx] = dis;
+        touchedReminders.push(dis);
+      }
+    }
+
+    const nextSettings = awardMissionIfEligible(bundle.settings, 'first_wealth', 50);
+
+    setBundle((prev) => ({
+      ...prev,
+      wealthAccounts: prevAcc
+        ? prev.wealthAccounts.map((w) => (w.id === nextId ? savedAcc : w))
+        : [...prev.wealthAccounts, savedAcc],
+      reminders: nextReminders,
+      settings: nextSettings,
+    }));
+
+    dispatchDeltaPush({
+      wealthAccounts: [savedAcc],
+      reminders: touchedReminders.length > 0 ? touchedReminders : undefined,
+      settings: nextSettings !== bundle.settings ? nextSettings : undefined,
+    });
+    notify(accInput.id ? '财富账户已更新并同步' : `财富账户「${savedAcc.name}」已建档同步`);
+    return savedAcc;
+  };
+
+  const quickUpdateWealthBalance: WorkbenchContextValue['quickUpdateWealthBalance'] = (
+    accountId,
+    patch
+  ) => {
+    const target = bundle.wealthAccounts.find((w) => w.id === accountId && !w.deleteDate);
+    if (!target) return;
+    const updated: WealthAccount = {
+      ...target,
+      currentValue:
+        patch.currentValue !== undefined ? Math.max(0, patch.currentValue) : target.currentValue,
+      principal: patch.principal !== undefined ? Math.max(0, patch.principal) : target.principal,
+      usedBalance:
+        patch.usedBalance !== undefined ? Math.max(0, patch.usedBalance) : target.usedBalance,
+      updatedAt: Date.now(),
+    };
+    setBundle((prev) => ({
+      ...prev,
+      wealthAccounts: prev.wealthAccounts.map((w) => (w.id === accountId ? updated : w)),
+    }));
+    dispatchDeltaPush({ wealthAccounts: [updated] });
+    notify(`「${target.name}」最新余额/市值已同步更新`);
+  };
+
+  const deleteWealthAccount = (id: number) => {
+    const remIds = bundle.reminders
+      .filter((r) => r.sourceType === 'wealth' && r.sourceId === id)
+      .map((r) => r.id);
+    setBundle((prev) => ({
+      ...prev,
+      wealthAccounts: prev.wealthAccounts.map((w) =>
+        w.id === id ? { ...w, deleteDate: todayISO(), updatedAt: Date.now() } : w
+      ),
+      reminders: prev.reminders.filter(
+        (r) => !(r.sourceType === 'wealth' && r.sourceId === id)
+      ),
+    }));
+    dispatchDeltaPush({
+      deletions: [
+        { table: 'wealthAccounts', id },
+        ...remIds.map((rid) => ({ table: 'reminders' as const, id: rid })),
+      ],
+    });
+    notify('财富账户已删除（历史已同步账本记录保留）', 'info');
+  };
+
+  const recordWealthRepayment: WorkbenchContextValue['recordWealthRepayment'] = (input) => {
+    const acc = bundle.wealthAccounts.find((w) => w.id === input.accountId && !w.deleteDate);
+    if (!acc || (acc.kind !== 'credit' && acc.kind !== 'loan')) {
+      notify('仅信用账户或贷款账户支持记录还款', 'error');
+      return null;
+    }
+    const round2 = (v: number) => Math.round((Number(v) || 0) * 100) / 100;
+    const principalPart = Math.max(0, round2(input.principalPart));
+    const interestPart = Math.max(0, round2(input.interestPart));
+    const totalOrigAmount = round2(principalPart + interestPart);
+    if (totalOrigAmount <= 0) {
+      notify('还款总金额必须大于 0', 'error');
+      return null;
+    }
+
+    const nowTs = Date.now();
+    const rateToCny =
+      acc.currency === 'CNY'
+        ? 1
+        : acc.exchangeRateToCny > 0
+        ? acc.exchangeRateToCny
+        : bundle.exchangeRates[acc.currency] || 1;
+    const cnyAmount = round2(totalOrigAmount * rateToCny);
+
+    let updatedAcc: WealthAccount = { ...acc, updatedAt: nowTs };
+    if (acc.kind === 'credit') {
+      updatedAcc.usedBalance = Math.max(0, round2(acc.usedBalance - principalPart));
+    } else {
+      const nextRem = Math.max(0, round2(acc.remainingPrincipal - principalPart));
+      const nextPaid = input.isPrepayment
+        ? acc.paidPeriods
+        : Math.min(
+            acc.totalPeriods > 0 ? acc.totalPeriods : acc.paidPeriods + 1,
+            acc.paidPeriods + 1
+          );
+      updatedAcc.remainingPrincipal = nextRem;
+      updatedAcc.paidPeriods = nextPaid;
+      if (nextRem <= 0) {
+        updatedAcc.status = 'settled';
+        updatedAcc.monthlyPayment = 0;
+      } else if (input.isPrepayment && acc.repaymentMethod !== 'custom' && acc.totalPeriods > nextPaid) {
+        updatedAcc.monthlyPayment = estimateLoanInstallment({
+          remainingPrincipal: nextRem,
+          annualRatePct: acc.annualRate,
+          remainingPeriods: Math.max(1, acc.totalPeriods - nextPaid),
+          method: acc.repaymentMethod,
+        }).monthlyPayment;
+      }
+    }
+
+    const nextRepayId = Math.max(950, ...bundle.wealthRepayments.map((r) => r.id)) + 1;
+    const nextValId = Math.max(500, ...bundle.valueRecords.map((r) => r.id)) + 1;
+
+    const occurredIso = input.occurredDate || todayISO();
+    let occurredTs = nowTs;
+    if (occurredIso !== todayISO()) {
+      const d = parseLocalDate(occurredIso);
+      d.setHours(12, 0, 0, 0);
+      occurredTs = d.getTime();
+    }
+
+    const breakdownText =
+      interestPart > 0
+        ? `本金 ${formatMoney(principalPart, acc.currency)} + 利息/费 ${formatMoney(
+            interestPart,
+            acc.currency
+          )}`
+        : `还款额 ${formatMoney(principalPart, acc.currency)}`;
+
+    const syncedNoteParts = [
+      `[财富账户自动同步] ${acc.name}`,
+      input.isPrepayment ? '提前还本' : acc.kind === 'credit' ? '信用卡还款' : '按揭/分期还款',
+      breakdownText,
+      input.note.trim(),
+    ].filter(Boolean);
+
+    const syncedValRec: ValueRecord = {
+      id: nextValId,
+      billType: '支出',
+      amount: cnyAmount,
+      type: 'repay',
+      category: REPAYMENT_SYNC_CATEGORY,
+      tags: [
+        acc.subtype || (acc.kind === 'credit' ? '信用还款' : '贷款还款'),
+        input.isPrepayment ? '提前还本' : '自动同步',
+      ],
+      note: syncedNoteParts.join(' · '),
+      isAutoSync: true,
+      syncSourceType: acc.kind === 'credit' ? 'credit_repayment' : 'loan_repayment',
+      syncAccountId: acc.id,
+      syncRepaymentId: nextRepayId,
+      createdAt: occurredTs,
+    };
+
+    const repayRec: WealthRepaymentRecord = {
+      id: nextRepayId,
+      accountId: acc.id,
+      accountKind: acc.kind,
+      accountName: acc.name,
+      amount: totalOrigAmount,
+      principalPart,
+      interestPart,
+      currency: acc.currency,
+      exchangeRateToCny: rateToCny,
+      occurredDate: occurredIso,
+      isPrepayment: input.isPrepayment,
+      linkedValueRecordId: nextValId,
+      note: input.note.trim() || breakdownText,
+      createdAt: nowTs,
+    };
+
+    setBundle((prev) => ({
+      ...prev,
+      wealthAccounts: prev.wealthAccounts.map((w) => (w.id === acc.id ? updatedAcc : w)),
+      wealthRepayments: [repayRec, ...prev.wealthRepayments],
+      valueRecords: [syncedValRec, ...prev.valueRecords],
+    }));
+
+    dispatchDeltaPush({
+      wealthAccounts: [updatedAcc],
+      wealthRepayments: [repayRec],
+      valueRecords: [syncedValRec],
+    });
+
+    notify(
+      `已打卡还款 ${formatMoney(totalOrigAmount, acc.currency)}，并自动同步至价值账本「${REPAYMENT_SYNC_CATEGORY}」`
+    );
+    return repayRec;
+  };
+
+  const revokeWealthRepayment = (repaymentId: number) => {
+    const rep = bundle.wealthRepayments.find((r) => r.id === repaymentId);
+    if (!rep) return;
+    const round2 = (v: number) => Math.round((Number(v) || 0) * 100) / 100;
+    const acc = bundle.wealthAccounts.find((w) => w.id === rep.accountId && !w.deleteDate);
+    let updatedAcc: WealthAccount | undefined;
+
+    if (acc) {
+      const nowTs = Date.now();
+      if (acc.kind === 'credit') {
+        updatedAcc = {
+          ...acc,
+          usedBalance: round2(acc.usedBalance + rep.principalPart),
+          status: 'active',
+          updatedAt: nowTs,
+        };
+      } else if (acc.kind === 'loan') {
+        const restoredRem = round2(acc.remainingPrincipal + rep.principalPart);
+        const restoredPaid = rep.isPrepayment
+          ? acc.paidPeriods
+          : Math.max(0, acc.paidPeriods - 1);
+        let nextMonthly = acc.monthlyPayment;
+        if ((acc.status === 'settled' || rep.isPrepayment) && acc.repaymentMethod !== 'custom' && acc.totalPeriods > restoredPaid) {
+          nextMonthly = estimateLoanInstallment({
+            remainingPrincipal: restoredRem,
+            annualRatePct: acc.annualRate,
+            remainingPeriods: Math.max(1, acc.totalPeriods - restoredPaid),
+            method: acc.repaymentMethod,
+          }).monthlyPayment;
+        }
+        updatedAcc = {
+          ...acc,
+          remainingPrincipal: restoredRem,
+          paidPeriods: restoredPaid,
+          monthlyPayment: nextMonthly,
+          status: restoredRem > 0 ? 'active' : acc.status,
+          updatedAt: nowTs,
+        };
+      }
+    }
+
+    const deletions: { table: 'wealthRepayments' | 'valueRecords'; id: number }[] = [
+      { table: 'wealthRepayments', id: repaymentId },
+    ];
+    if (rep.linkedValueRecordId > 0) {
+      deletions.push({ table: 'valueRecords', id: rep.linkedValueRecordId });
+    }
+
+    setBundle((prev) => ({
+      ...prev,
+      wealthAccounts: updatedAcc
+        ? prev.wealthAccounts.map((w) => (w.id === updatedAcc!.id ? updatedAcc! : w))
+        : prev.wealthAccounts,
+      wealthRepayments: prev.wealthRepayments.filter((r) => r.id !== repaymentId),
+      valueRecords:
+        rep.linkedValueRecordId > 0
+          ? prev.valueRecords.filter((v) => v.id !== rep.linkedValueRecordId)
+          : prev.valueRecords,
+    }));
+
+    dispatchDeltaPush({
+      wealthAccounts: updatedAcc ? [updatedAcc] : undefined,
+      deletions,
+    });
+
+    notify('已撤销该笔还款：待还余额已回退，价值账本同步记录已联动移除', 'info');
+  };
+
+  /* ---------------- VALUE LEDGER (WITH LOCKED REPAYMENT CATEGORY GUARD) ---------------- */
+
   const saveValueRecord: WorkbenchContextValue['saveValueRecord'] = (rec) => {
+    if (
+      rec.isAutoSync ||
+      rec.type === 'repay' ||
+      (rec.category && rec.category.trim() === REPAYMENT_SYNC_CATEGORY)
+    ) {
+      notify(
+        `「${REPAYMENT_SYNC_CATEGORY}」为只读自动同步类目，不可手动录入或编辑，请前往「财富账户」记录还款自动生成`,
+        'error'
+      );
+      return;
+    }
+    if (rec.id) {
+      const existing = bundle.valueRecords.find((r) => r.id === rec.id);
+      if (existing && isRepaymentValueRecord(existing)) {
+        notify('自动同步的还款支出记录为只读锁定状态，不可手动编辑', 'error');
+        return;
+      }
+    }
     const nextId = rec.id ?? Math.max(500, ...bundle.valueRecords.map((r) => r.id)) + 1;
     const item: ValueRecord = { ...rec, id: nextId };
     const nextSettings = awardMissionIfEligible(bundle.settings, 'first_value', 30);
@@ -1111,6 +1513,14 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const deleteValueRecord = (id: number) => {
+    const target = bundle.valueRecords.find((r) => r.id === id);
+    if (target && isRepaymentValueRecord(target)) {
+      notify(
+        '该支出由财富账户还款自动同步锁定，如需撤销请前往「财富账户 → 还款同步流水」联动回退',
+        'info'
+      );
+      return;
+    }
     setBundle((prev) => ({
       ...prev,
       valueRecords: prev.valueRecords.filter((r) => r.id !== id),
@@ -1361,6 +1771,14 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (r.sourceType === 'goods') {
         const g = bundle.goods.find((x) => x.id === r.sourceId && !x.deleteDate);
         ok = Boolean(g && g.warrantyDate);
+      } else if (r.sourceType === 'wealth') {
+        const w = bundle.wealthAccounts.find((x) => x.id === r.sourceId && !x.deleteDate);
+        if (w && w.status === 'active') {
+          ok =
+            w.kind === 'investment'
+              ? Boolean(w.maturityDate)
+              : Boolean(w.dueDay && w.dueDay >= 1);
+        }
       } else {
         const s = bundle.subscriptions.find((x) => x.id === r.sourceId && !x.deleteDate);
         if (s && s.cycleUnit !== 'lifetime' && s.status !== 'cancelled') {
@@ -1429,6 +1847,8 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const totalCount =
       activeGoods.length +
       activeSubscriptions.length +
+      activeWealthAccounts.length +
+      bundle.wealthRepayments.length +
       bundle.valueRecords.length +
       bundle.moodLogs.length +
       bundle.timeSlices.length +
@@ -1521,8 +1941,13 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const applyRestoredPayload = async (parsed: Partial<PersistedBundle>) => {
-    if (!parsed || (!Array.isArray(parsed.goods) && !Array.isArray(parsed.subscriptions))) {
-      throw new Error('备份文件缺少有效的资产或订阅数据结构');
+    if (
+      !parsed ||
+      (!Array.isArray(parsed.goods) &&
+        !Array.isArray(parsed.subscriptions) &&
+        !Array.isArray(parsed.wealthAccounts))
+    ) {
+      throw new Error('备份文件缺少有效的资产、财富账户或订阅数据结构');
     }
     const next = normalizeBundle({
       ...parsed,
@@ -1625,6 +2050,8 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       subscriptionPriceHistory: [],
       reminders: [],
       valueRecords: [],
+      wealthAccounts: [],
+      wealthRepayments: [],
       moodLogs: [],
       timeSlices: [],
       seedItems: [],
@@ -1667,6 +2094,9 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         subscriptionPriceHistory: bundle.subscriptionPriceHistory,
         reminders: bundle.reminders,
         valueRecords: bundle.valueRecords,
+        wealthAccounts: bundle.wealthAccounts,
+        activeWealthAccounts,
+        wealthRepayments: bundle.wealthRepayments,
         moodLogs: bundle.moodLogs,
         timeSlices: bundle.timeSlices,
         seedItems: bundle.seedItems,
@@ -1705,6 +2135,11 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         addSubscriptionPayment,
         updateSubscriptionPaymentStatus,
         deleteSubscriptionPayment,
+        saveWealthAccount,
+        quickUpdateWealthBalance,
+        deleteWealthAccount,
+        recordWealthRepayment,
+        revokeWealthRepayment,
         saveValueRecord,
         deleteValueRecord,
         saveMoodLog,

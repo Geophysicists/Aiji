@@ -2,8 +2,12 @@ import {
   CurrencyCode,
   CurrencyMeta,
   GoodsItem,
+  LoanRepaymentMethod,
+  REPAYMENT_SYNC_CATEGORY,
   SubscriptionItem,
   SubscriptionPayment,
+  ValueRecord,
+  WealthAccount,
   WorkbenchSettings,
 } from '../types/models';
 
@@ -318,4 +322,214 @@ export function cycleLabel(unit: SubscriptionItem['cycleUnit'], count: number): 
   if (unit === 'month' && count === 3) return '每季度 (3个月)';
   if (unit === 'month' && count === 6) return '每半年 (6个月)';
   return `每 ${count} ${unitMap[unit]}`;
+}
+
+export function isRepaymentValueRecord(
+  rec: Pick<ValueRecord, 'isAutoSync' | 'type' | 'category'>
+): boolean {
+  return Boolean(
+    rec.isAutoSync ||
+      rec.type === 'repay' ||
+      (rec.category && rec.category.trim() === REPAYMENT_SYNC_CATEGORY)
+  );
+}
+
+export function nextMonthlyDueISO(dueDay: number): string {
+  const safeDay = Math.min(31, Math.max(1, Math.round(dueDay)));
+  const now = parseLocalDate(todayISO());
+  const buildDate = (year: number, monthIndex: number) => {
+    const lastDay = new Date(year, monthIndex + 1, 0).getDate();
+    const d = Math.min(safeDay, lastDay);
+    return new Date(year, monthIndex, d);
+  };
+  let cand = buildDate(now.getFullYear(), now.getMonth());
+  if (cand.getTime() < now.getTime()) {
+    cand = buildDate(now.getFullYear(), now.getMonth() + 1);
+  }
+  const y = cand.getFullYear();
+  const m = String(cand.getMonth() + 1).padStart(2, '0');
+  const d = String(cand.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function daysUntilMonthlyDue(dueDay?: number | null): number | null {
+  if (!dueDay || dueDay < 1) return null;
+  return daysUntilDate(nextMonthlyDueISO(dueDay));
+}
+
+export function estimateLoanInstallment(params: {
+  remainingPrincipal: number;
+  annualRatePct: number;
+  remainingPeriods: number;
+  method?: LoanRepaymentMethod;
+}): {
+  monthlyPayment: number;
+  principalPart: number;
+  interestPart: number;
+  totalRemainingInterest: number;
+} {
+  const P = Math.max(0, Number(params.remainingPrincipal) || 0);
+  const n = Math.max(0, Math.round(Number(params.remainingPeriods) || 0));
+  const r = Math.max(0, (Number(params.annualRatePct) || 0) / 100 / 12);
+  if (P <= 0 || n <= 0) {
+    return { monthlyPayment: 0, principalPart: 0, interestPart: 0, totalRemainingInterest: 0 };
+  }
+  const round2 = (v: number) => Math.round(v * 100) / 100;
+
+  if (params.method === 'equal_principal') {
+    const principalPart = P / n;
+    const interestPart = P * r;
+    const monthlyPayment = principalPart + interestPart;
+    const totalRemainingInterest = ((n + 1) * P * r) / 2;
+    return {
+      monthlyPayment: round2(monthlyPayment),
+      principalPart: round2(principalPart),
+      interestPart: round2(interestPart),
+      totalRemainingInterest: round2(totalRemainingInterest),
+    };
+  }
+
+  if (r <= 0) {
+    const principalPart = P / n;
+    return {
+      monthlyPayment: round2(principalPart),
+      principalPart: round2(principalPart),
+      interestPart: 0,
+      totalRemainingInterest: 0,
+    };
+  }
+
+  const factor = Math.pow(1 + r, n);
+  const monthlyPayment = (P * r * factor) / (factor - 1);
+  const interestPart = P * r;
+  const principalPart = Math.max(0, monthlyPayment - interestPart);
+  const totalRemainingInterest = Math.max(0, monthlyPayment * n - P);
+
+  return {
+    monthlyPayment: round2(monthlyPayment),
+    principalPart: round2(principalPart),
+    interestPart: round2(interestPart),
+    totalRemainingInterest: round2(totalRemainingInterest),
+  };
+}
+
+export interface WealthPortfolioSummary {
+  investmentCount: number;
+  creditCount: number;
+  loanCount: number;
+  investmentPrincipalBase: number;
+  investmentCurrentBase: number;
+  investmentPnlBase: number;
+  investmentRoiPct: number;
+  creditLimitBase: number;
+  creditDebtBase: number;
+  creditUtilizationPct: number;
+  loanOriginalBase: number;
+  loanDebtBase: number;
+  totalDebtBase: number;
+  estimatedMonthlyDebtServiceBase: number;
+  physicalGoodsNetBase: number;
+  financialNetWorthBase: number;
+  totalPersonalNetWorthBase: number;
+  debtToAssetRatioPct: number;
+}
+
+export function computeWealthPortfolioSummary(
+  accounts: WealthAccount[],
+  activeGoods: GoodsItem[],
+  settings: WorkbenchSettings,
+  exchangeRates: Record<CurrencyCode, number>
+): WealthPortfolioSummary {
+  const base = settings.baseCurrency;
+  const liveAccounts = accounts.filter((a) => !a.deleteDate && a.status !== 'archived');
+
+  let investmentCount = 0;
+  let creditCount = 0;
+  let loanCount = 0;
+  let investmentPrincipalBase = 0;
+  let investmentCurrentBase = 0;
+  let creditLimitBase = 0;
+  let creditDebtBase = 0;
+  let loanOriginalBase = 0;
+  let loanDebtBase = 0;
+  let estimatedMonthlyDebtServiceBase = 0;
+
+  liveAccounts.forEach((acc) => {
+    const toBase = (val: number) =>
+      convertToBaseCurrency(val || 0, acc.currency, acc.exchangeRateToCny, base, exchangeRates);
+
+    if (acc.kind === 'investment') {
+      investmentCount += 1;
+      investmentPrincipalBase += toBase(acc.principal);
+      investmentCurrentBase += toBase(acc.currentValue);
+    } else if (acc.kind === 'credit') {
+      creditCount += 1;
+      creditLimitBase += toBase(acc.creditLimit);
+      if (acc.status === 'active') {
+        const used = Math.max(0, toBase(acc.usedBalance));
+        creditDebtBase += used;
+        estimatedMonthlyDebtServiceBase += used;
+      }
+    } else if (acc.kind === 'loan') {
+      loanCount += 1;
+      loanOriginalBase += toBase(acc.totalPrincipal);
+      if (acc.status === 'active') {
+        const rem = Math.max(0, toBase(acc.remainingPrincipal));
+        loanDebtBase += rem;
+        if (rem > 0) {
+          const monthly =
+            acc.monthlyPayment > 0
+              ? acc.monthlyPayment
+              : estimateLoanInstallment({
+                  remainingPrincipal: acc.remainingPrincipal,
+                  annualRatePct: acc.annualRate,
+                  remainingPeriods: Math.max(1, acc.totalPeriods - acc.paidPeriods),
+                  method: acc.repaymentMethod,
+                }).monthlyPayment;
+          estimatedMonthlyDebtServiceBase += toBase(monthly);
+        }
+      }
+    }
+  });
+
+  const scopedGoods = activeGoods.filter((g) => settings.includeRetiredInTotal || !g.retirementDate);
+  const physicalGoodsNetBase = scopedGoods.reduce((sum, g) => {
+    const m = computeGoodsMetrics(g, settings);
+    return (
+      sum +
+      convertToBaseCurrency(m.displayNetCost, g.currency, g.exchangeRateToCny, base, exchangeRates)
+    );
+  }, 0);
+
+  const investmentPnlBase = investmentCurrentBase - investmentPrincipalBase;
+  const investmentRoiPct =
+    investmentPrincipalBase > 0 ? (investmentPnlBase / investmentPrincipalBase) * 100 : 0;
+  const creditUtilizationPct =
+    creditLimitBase > 0 ? (creditDebtBase / creditLimitBase) * 100 : 0;
+  const totalDebtBase = creditDebtBase + loanDebtBase;
+  const financialNetWorthBase = investmentCurrentBase - totalDebtBase;
+  const totalAssets = investmentCurrentBase + Math.max(0, physicalGoodsNetBase);
+  const totalPersonalNetWorthBase = investmentCurrentBase + physicalGoodsNetBase - totalDebtBase;
+  const debtToAssetRatioPct = totalAssets > 0 ? (totalDebtBase / totalAssets) * 100 : 0;
+
+  return {
+    investmentCount,
+    creditCount,
+    loanCount,
+    investmentPrincipalBase,
+    investmentCurrentBase,
+    investmentPnlBase,
+    investmentRoiPct,
+    creditLimitBase,
+    creditDebtBase,
+    creditUtilizationPct,
+    loanOriginalBase,
+    loanDebtBase,
+    totalDebtBase,
+    estimatedMonthlyDebtServiceBase,
+    physicalGoodsNetBase,
+    financialNetWorthBase,
+    totalPersonalNetWorthBase,
+    debtToAssetRatioPct,
+  };
 }

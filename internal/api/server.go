@@ -132,7 +132,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":     "ok",
 		"app":        "Ai 记 (Aiji)",
-		"version":    "2.0.0",
+		"version":    "2.2.0",
 		"engine":     s.store.Driver(),
 		"serverTime": time.Now().UnixMilli(),
 	})
@@ -358,6 +358,10 @@ func (s *Server) handleSyncPush(w http.ResponseWriter, r *http.Request) {
 	}
 	committedAt, err := s.store.PushDelta(r.Context(), uid, req)
 	if err != nil {
+		if strings.Contains(err.Error(), "只读") {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "增量同步落库失败: "+err.Error())
 		return
 	}
@@ -509,6 +513,29 @@ func (s *Server) handleServeUpload(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, full)
 }
 
+func nextMonthlyDueISO(ref time.Time, dueDay int) string {
+	if dueDay < 1 {
+		dueDay = 1
+	}
+	if dueDay > 31 {
+		dueDay = 31
+	}
+	clampDate := func(y int, m time.Month, d int) time.Time {
+		lastDay := time.Date(y, m+1, 0, 0, 0, 0, 0, time.UTC).Day()
+		if d > lastDay {
+			d = lastDay
+		}
+		return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+	}
+	y, m, _ := ref.Date()
+	cand := clampDate(y, m, dueDay)
+	todayUTC := time.Date(y, m, ref.Day(), 0, 0, 0, 0, time.UTC)
+	if cand.Before(todayUTC) {
+		cand = clampDate(y, m+1, dueDay)
+	}
+	return cand.Format("2006-01-02")
+}
+
 func (s *Server) handleDueReminders(w http.ResponseWriter, r *http.Request) {
 	uid, _, err := s.resolveUser(r)
 	if err != nil {
@@ -521,7 +548,8 @@ func (s *Server) handleDueReminders(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	today := time.Now().Truncate(24 * time.Hour)
+	now := time.Now()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	type DueAlert struct {
 		RuleID     int64  `json:"ruleId"`
 		SourceType string `json:"sourceType"`
@@ -539,15 +567,29 @@ func (s *Server) handleDueReminders(w http.ResponseWriter, r *http.Request) {
 		var title, targetISO string
 		if rule.SourceType == "goods" {
 			for _, g := range bundle.Goods {
-				if g.ID == rule.SourceID && g.WarrantyDate != nil {
+				if g.ID == rule.SourceID && g.DeleteDate == nil && g.WarrantyDate != nil {
 					title = g.Name
 					targetISO = *g.WarrantyDate
 					break
 				}
 			}
+		} else if rule.SourceType == "wealth" {
+			for _, wa := range bundle.WealthAccounts {
+				if wa.ID == rule.SourceID && wa.DeleteDate == nil && wa.Status == "active" {
+					title = wa.Name
+					if wa.Kind == "investment" && wa.MaturityDate != nil && *wa.MaturityDate != "" {
+						targetISO = *wa.MaturityDate
+					} else if (wa.Kind == "credit" || wa.Kind == "loan") && wa.DueDay != nil && *wa.DueDay >= 1 {
+						if (wa.Kind == "credit" && wa.UsedBalance > 0) || (wa.Kind == "loan" && wa.RemainingPrincipal > 0) {
+							targetISO = nextMonthlyDueISO(today, int(*wa.DueDay))
+						}
+					}
+					break
+				}
+			}
 		} else {
 			for _, sub := range bundle.Subscriptions {
-				if sub.ID == rule.SourceID && sub.Status == "active" {
+				if sub.ID == rule.SourceID && sub.DeleteDate == nil && sub.Status == "active" {
 					title = sub.Name
 					if rule.EventType == "trial_end" && sub.TrialEndDate != nil {
 						targetISO = *sub.TrialEndDate

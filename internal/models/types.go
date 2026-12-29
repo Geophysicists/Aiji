@@ -134,18 +134,77 @@ type ReminderRule struct {
 	UpdatedAt       int64  `json:"updatedAt"`
 }
 
+const RepaymentSyncCategory = "还贷与信用还款"
+
 type ValueRecord struct {
-	ID        int64    `json:"id"`
-	SyncID    string   `json:"syncId,omitempty"`
-	BillType  string   `json:"billType"`
-	Amount    float64  `json:"amount"`
-	Type      string   `json:"type"`
-	Category  string   `json:"category"`
-	Tags      []string `json:"tags"`
-	Note      string   `json:"note"`
-	ImagePath string   `json:"imagePath,omitempty"`
-	CreatedAt int64    `json:"createdAt"`
-	UpdatedAt int64    `json:"updatedAt,omitempty"`
+	ID              int64    `json:"id"`
+	SyncID          string   `json:"syncId,omitempty"`
+	BillType        string   `json:"billType"`
+	Amount          float64  `json:"amount"`
+	Type            string   `json:"type"`
+	Category        string   `json:"category"`
+	Tags            []string `json:"tags"`
+	Note            string   `json:"note"`
+	ImagePath       string   `json:"imagePath,omitempty"`
+	IsAutoSync      bool     `json:"isAutoSync,omitempty"`
+	SyncSourceType  string   `json:"syncSourceType,omitempty"`
+	SyncAccountID   *int64   `json:"syncAccountId,omitempty"`
+	SyncRepaymentID *int64   `json:"syncRepaymentId,omitempty"`
+	CreatedAt       int64    `json:"createdAt"`
+	UpdatedAt       int64    `json:"updatedAt,omitempty"`
+}
+
+type WealthAccount struct {
+	ID                 int64   `json:"id"`
+	SyncID             string  `json:"syncId,omitempty"`
+	Kind               string  `json:"kind"` // "investment" | "credit" | "loan"
+	Subtype            string  `json:"subtype"`
+	Name               string  `json:"name"`
+	Institution        string  `json:"institution"`
+	Code               string  `json:"code,omitempty"`
+	IconName           string  `json:"iconName"`
+	Currency           string  `json:"currency"`
+	ExchangeRateToCny  float64 `json:"exchangeRateToCny"`
+	Principal          float64 `json:"principal"`
+	CurrentValue       float64 `json:"currentValue"`
+	AnnualRate         float64 `json:"annualRate"`
+	MaturityDate       *string `json:"maturityDate,omitempty"`
+	CreditLimit        float64 `json:"creditLimit"`
+	UsedBalance        float64 `json:"usedBalance"`
+	StatementDay       *int64  `json:"statementDay,omitempty"`
+	TotalPrincipal     float64 `json:"totalPrincipal"`
+	RemainingPrincipal float64 `json:"remainingPrincipal"`
+	RepaymentMethod    string  `json:"repaymentMethod,omitempty"` // "equal_payment" | "equal_principal" | "custom"
+	TotalPeriods       int64   `json:"totalPeriods"`
+	PaidPeriods        int64   `json:"paidPeriods"`
+	MonthlyPayment     float64 `json:"monthlyPayment"`
+	StartDate          string  `json:"startDate,omitempty"`
+	DueDay             *int64  `json:"dueDay,omitempty"`
+	Status             string  `json:"status"` // "active" | "settled" | "archived"
+	SortOrder          int64   `json:"sortOrder"`
+	Remarks            string  `json:"remarks"`
+	CreatedAt          int64   `json:"createdAt"`
+	UpdatedAt          int64   `json:"updatedAt"`
+	DeleteDate         *string `json:"deleteDate,omitempty"`
+}
+
+type WealthRepaymentRecord struct {
+	ID                  int64   `json:"id"`
+	SyncID              string  `json:"syncId,omitempty"`
+	AccountID           int64   `json:"accountId"`
+	AccountKind         string  `json:"accountKind"` // "credit" | "loan"
+	AccountName         string  `json:"accountName"`
+	Amount              float64 `json:"amount"`
+	PrincipalPart       float64 `json:"principalPart"`
+	InterestPart        float64 `json:"interestPart"`
+	Currency            string  `json:"currency"`
+	ExchangeRateToCny   float64 `json:"exchangeRateToCny"`
+	OccurredDate        string  `json:"occurredDate"`
+	IsPrepayment        bool    `json:"isPrepayment"`
+	LinkedValueRecordID int64   `json:"linkedValueRecordId"`
+	Note                string  `json:"note"`
+	CreatedAt           int64   `json:"createdAt"`
+	UpdatedAt           int64   `json:"updatedAt,omitempty"`
 }
 
 type MoodLog struct {
@@ -214,6 +273,8 @@ type PersistedBundle struct {
 	SubscriptionPriceHistory []SubscriptionPriceHistory `json:"subscriptionPriceHistory"`
 	Reminders                []ReminderRule            `json:"reminders"`
 	ValueRecords             []ValueRecord             `json:"valueRecords"`
+	WealthAccounts           []WealthAccount           `json:"wealthAccounts"`
+	WealthRepayments         []WealthRepaymentRecord   `json:"wealthRepayments"`
 	MoodLogs                 []MoodLog                 `json:"moodLogs"`
 	TimeSlices               []TimeSlice               `json:"timeSlices"`
 	SeedItems                []SeedCoolingItem         `json:"seedItems"`
@@ -242,6 +303,8 @@ type SyncPushRequest struct {
 	SubscriptionPriceHistory []SubscriptionPriceHistory `json:"subscriptionPriceHistory,omitempty"`
 	Reminders                []ReminderRule             `json:"reminders,omitempty"`
 	ValueRecords             []ValueRecord              `json:"valueRecords,omitempty"`
+	WealthAccounts           []WealthAccount            `json:"wealthAccounts,omitempty"`
+	WealthRepayments         []WealthRepaymentRecord    `json:"wealthRepayments,omitempty"`
 	MoodLogs                 []MoodLog                  `json:"moodLogs,omitempty"`
 	TimeSlices               []TimeSlice                `json:"timeSlices,omitempty"`
 	SeedItems                []SeedCoolingItem          `json:"seedItems,omitempty"`
@@ -263,6 +326,8 @@ type SyncPullResponse struct {
 	SubscriptionPriceHistory []SubscriptionPriceHistory `json:"subscriptionPriceHistory,omitempty"`
 	Reminders                []ReminderRule             `json:"reminders,omitempty"`
 	ValueRecords             []ValueRecord              `json:"valueRecords,omitempty"`
+	WealthAccounts           []WealthAccount            `json:"wealthAccounts,omitempty"`
+	WealthRepayments         []WealthRepaymentRecord    `json:"wealthRepayments,omitempty"`
 	MoodLogs                 []MoodLog                  `json:"moodLogs,omitempty"`
 	TimeSlices               []TimeSlice                `json:"timeSlices,omitempty"`
 	SeedItems                []SeedCoolingItem          `json:"seedItems,omitempty"`

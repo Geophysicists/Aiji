@@ -19,9 +19,9 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { AccentThemeId, CurrencyCode } from '../types/models';
+import { AccentThemeId, CurrencyCode, ReminderRule } from '../types/models';
 import { useWorkbench } from '../store/WorkbenchContext';
-import { CURRENCIES } from '../utils/calculators';
+import { CURRENCIES, nextMonthlyDueISO } from '../utils/calculators';
 import { USER_GUIDE_CHAPTERS } from '../data/guideContent';
 import { resolveIconUrl } from '../data/iconCatalog';
 import { ImagePickerAndEditorModal } from './ImagePickerAndEditorModal';
@@ -49,6 +49,7 @@ const ACCENT_THEMES: Array<{ id: AccentThemeId; label: string; swatch: string }>
 
 const MISSIONS = [
   { id: 'first_goods', title: '记录第一件在用物品', desc: '开启长期主义器物陪伴之旅', pts: 50 },
+  { id: 'first_wealth', title: '建立第一个财富或待还负债账户', desc: '理清个人真实资产负债表与还款节奏', pts: 50 },
   { id: 'first_sub', title: '梳理第一项周期订阅或买断软件', desc: '看清每一笔持续发生的数字支出', pts: 50 },
   { id: 'first_value', title: '记一笔值 / 需 / 耗价值账本', desc: '审视消费是否真正服务于生活', pts: 30 },
   { id: 'first_cooling', title: '把一件冲动想买的商品放入冷静池', desc: '给钱包留出 24 小时理性缓冲期', pts: 40 },
@@ -64,6 +65,7 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
     exchangeRates,
     goods,
     subscriptions,
+    wealthAccounts,
     goodsCategories,
     reminders,
     backupSnapshots,
@@ -111,10 +113,21 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
   const currentChapter =
     filteredChapters.find((c) => c.id === activeChapterId) || filteredChapters[0];
 
-  const resolveReminderTarget = (sourceType: 'goods' | 'subscription', sourceId: number) => {
+  const resolveReminderTarget = (sourceType: ReminderRule['sourceType'], sourceId: number) => {
     if (sourceType === 'goods') {
       const g = goods.find((x) => x.id === sourceId && !x.deleteDate);
       return g ? { name: g.name, date: g.warrantyDate || '未设置日期' } : null;
+    }
+    if (sourceType === 'wealth') {
+      const w = wealthAccounts.find((x) => x.id === sourceId && !x.deleteDate);
+      if (!w) return null;
+      const dateLabel =
+        w.kind === 'investment'
+          ? w.maturityDate || '未设置到期日'
+          : w.dueDay
+          ? `每月 ${w.dueDay} 日 (下期 ${nextMonthlyDueISO(w.dueDay)})`
+          : '未设置还款日';
+      return { name: w.name, date: dateLabel };
     }
     const s = subscriptions.find((x) => x.id === sourceId && !x.deleteDate);
     return s
@@ -566,7 +579,7 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
         <div className="surface-card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
             <div>
-              <h3 style={{ margin: 0, fontSize: 16 }}>统一管理物品到期与订阅续费提醒</h3>
+              <h3 style={{ margin: 0, fontSize: 16 }}>统一管理物品到期、财富还款日与订阅续费提醒</h3>
               <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                 浏览器通知权限状态：
                 {'Notification' in window ? Notification.permission : '当前环境不支持原生通知'}
@@ -594,7 +607,7 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
 
           {reminders.length === 0 ? (
             <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-muted)' }}>
-              在物品或周期订阅编辑页开启提醒后，规则将集中显示在这里。
+              在物品、财富账户或周期订阅编辑页开启提醒后，规则将集中显示在这里。
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -619,13 +632,23 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                         <span
                           className={`badge ${
-                            r.sourceType === 'goods' ? 'badge-luck' : 'badge-core'
+                            r.sourceType === 'goods'
+                              ? 'badge-luck'
+                              : r.sourceType === 'wealth'
+                              ? 'badge-repay'
+                              : 'badge-core'
                           }`}
                         >
                           {r.eventType === 'warranty'
                             ? '物品到期'
                             : r.eventType === 'trial_end'
                             ? '试用结束'
+                            : r.eventType === 'credit_due'
+                            ? '信用卡还款日'
+                            : r.eventType === 'loan_due'
+                            ? '贷款扣款日'
+                            : r.eventType === 'wealth_maturity'
+                            ? '理财到期'
                             : '订阅续费'}
                         </span>
                         <strong>{target ? target.name : `已失效关联记录 #${r.sourceId}`}</strong>

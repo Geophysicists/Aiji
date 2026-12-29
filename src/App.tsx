@@ -12,6 +12,7 @@ import {
   Database,
   Frame,
   Heart,
+  Landmark,
   Menu,
   Moon,
   Package,
@@ -25,9 +26,11 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { WealthAccountKind } from './types/models';
 import { WorkbenchProvider, useWorkbench } from './store/WorkbenchContext';
 import { GoodsWorkbench } from './components/GoodsWorkbench';
 import { SubscriptionsWorkbench } from './components/SubscriptionsWorkbench';
+import { WealthWorkbench } from './components/WealthWorkbench';
 import { LifeFlowWorkbench, LifeFlowSubTab } from './components/LifeFlowWorkbench';
 import { ReportsAndAiWorkbench, ReportSubTab } from './components/ReportsAndAiWorkbench';
 import { SystemSettingsWorkbench, SystemSubTab } from './components/SystemSettingsWorkbench';
@@ -39,6 +42,7 @@ import { AccountSyncModal } from './components/AccountSyncModal';
 type PrimarySection =
   | 'goods'
   | 'wall'
+  | 'wealth'
   | 'subs'
   | 'subs_calendar'
   | 'lifeflow'
@@ -49,6 +53,7 @@ const WorkbenchShell: React.FC = () => {
   const {
     activeGoods,
     activeSubscriptions,
+    activeWealthAccounts,
     valueRecords,
     seedItems,
     reminders,
@@ -71,6 +76,7 @@ const WorkbenchShell: React.FC = () => {
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [showOcrModal, setShowOcrModal] = useState(false);
   const [showQuickGoodsEditor, setShowQuickGoodsEditor] = useState(false);
+  const [quickWealthKind, setQuickWealthKind] = useState<WealthAccountKind | null>(null);
   const [showAccountModal, setShowAccountModal] = useState(false);
   const [backupBannerDismissed, setBackupBannerDismissed] = useState(false);
 
@@ -104,6 +110,10 @@ const WorkbenchShell: React.FC = () => {
         break;
       case 'ocr_goods':
         setShowOcrModal(true);
+        break;
+      case 'new_wealth':
+        setQuickWealthKind('investment');
+        navigateTo('wealth');
         break;
       case 'new_sub':
         navigateTo('subs');
@@ -140,6 +150,10 @@ const WorkbenchShell: React.FC = () => {
       title: '置物墙展览馆',
       subtitle: '支持触屏与鼠标自由拖拽、缩放与旋转陈列你的桌面装备与私藏器物',
     },
+    wealth: {
+      title: '财富账户与负债管理',
+      subtitle: '统筹理财资金、信用账户与待还贷款分期，打卡还款自动同步价值账本锁定类目',
+    },
     subs: {
       title: '周期订阅与永久买断',
       subtitle: '分币种独立管理持续付费契约、试用期提醒与逐笔账单核对',
@@ -150,11 +164,11 @@ const WorkbenchShell: React.FC = () => {
     },
     lifeflow: {
       title: '生活流工作台',
-      subtitle: '双四象限价值账本 (值/需/耗 · 主/复/偶)、购物冷静池、时间切片与情绪树洞',
+      subtitle: '价值账本（支持日常支出与还贷支出独立筛选）、购物冷静池、时间切片与情绪树洞',
     },
     reports: {
       title: '数据报表与 AI 深度复盘',
-      subtitle: '12个月净值趋势、11项量化消费洞察与脱敏自选数据 AI 对话',
+      subtitle: '个人资产负债净值、日常/还贷支出报表、11项量化洞察与自选数据 AI 对话',
     },
     settings: {
       title: '系统设置、备份与手册',
@@ -215,7 +229,7 @@ const WorkbenchShell: React.FC = () => {
         </button>
 
         <nav className="nav-scroll" aria-label="主导航">
-          <div className="nav-group-label">资产与数字订阅</div>
+          <div className="nav-group-label">资产、财富与订阅</div>
           <button
             id="nav-goods"
             type="button"
@@ -237,6 +251,18 @@ const WorkbenchShell: React.FC = () => {
             <span className="nav-item-left">
               <Frame size={16} /> 置物墙展览
             </span>
+          </button>
+
+          <button
+            id="nav-wealth"
+            type="button"
+            className={`nav-item-btn ${section === 'wealth' ? 'active' : ''}`}
+            onClick={() => navigateTo('wealth')}
+          >
+            <span className="nav-item-left">
+              <Landmark size={16} /> 财富账户
+            </span>
+            <span className="nav-badge">{activeWealthAccounts.length}</span>
           </button>
 
           <button
@@ -498,6 +524,15 @@ const WorkbenchShell: React.FC = () => {
             </button>
             <button
               type="button"
+              className="icon-btn mobile-menu-btn"
+              style={{ display: 'none' }}
+              title="系统设置"
+              onClick={() => navigateTo('settings')}
+            >
+              <Settings size={15} />
+            </button>
+            <button
+              type="button"
               className="btn btn-sm desktop-only"
               onClick={() => navigateTo('reports', { report: 'ai_chat' })}
             >
@@ -561,6 +596,14 @@ const WorkbenchShell: React.FC = () => {
             />
           )}
 
+          {section === 'wealth' && (
+            <WealthWorkbench
+              initialOpenKind={quickWealthKind}
+              onConsumeInitialOpen={() => setQuickWealthKind(null)}
+              onJumpToValueLedger={() => navigateTo('lifeflow', { life: 'ledger' })}
+            />
+          )}
+
           {section === 'subs' && <SubscriptionsWorkbench initialCalendarMode={false} />}
           {section === 'subs_calendar' && <SubscriptionsWorkbench initialCalendarMode={true} />}
 
@@ -568,6 +611,7 @@ const WorkbenchShell: React.FC = () => {
             <LifeFlowWorkbench
               activeSubTab={lifeTab}
               onChangeSubTab={(t) => setLifeTab(t)}
+              onJumpToWealth={() => navigateTo('wealth')}
             />
           )}
 
@@ -581,7 +625,7 @@ const WorkbenchShell: React.FC = () => {
         </main>
       </div>
 
-      {/* Responsive Mobile Bottom Bar (All 5 Core Modules + Quick Add FAB) */}
+      {/* Responsive Mobile Bottom Bar (Goods, Wealth, Subs, Quick Add FAB, LifeFlow, Reports) */}
       <nav className="mobile-bottom-nav" aria-label="移动端底部导航">
         <button
           type="button"
@@ -590,6 +634,14 @@ const WorkbenchShell: React.FC = () => {
         >
           <Package size={18} />
           <span>物品</span>
+        </button>
+        <button
+          type="button"
+          className={`mobile-nav-tab ${section === 'wealth' ? 'active' : ''}`}
+          onClick={() => navigateTo('wealth')}
+        >
+          <Landmark size={18} />
+          <span>财富</span>
         </button>
         <button
           type="button"
@@ -624,14 +676,6 @@ const WorkbenchShell: React.FC = () => {
         >
           <BarChart3 size={18} />
           <span>报表</span>
-        </button>
-        <button
-          type="button"
-          className={`mobile-nav-tab ${section === 'settings' ? 'active' : ''}`}
-          onClick={() => navigateTo('settings')}
-        >
-          <Settings size={18} />
-          <span>设置</span>
         </button>
       </nav>
 
