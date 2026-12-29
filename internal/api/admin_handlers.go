@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -169,7 +170,7 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request, _ *
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"runtime": map[string]any{
-			"version":       "2.3.1",
+			"version":       "2.3.2",
 			"goVersion":     runtime.Version(),
 			"goroutines":    runtime.NumGoroutine(),
 			"allocBytes":    mem.Alloc,
@@ -349,6 +350,20 @@ func (s *Server) handleAdminUpdateConfig(w http.ResponseWriter, r *http.Request,
 		writeError(w, http.StatusBadRequest, "配置参数格式错误")
 		return
 	}
+
+	// If SMTP host is filled, validate custom SMTP fields (e.g. requiring SmtpFrom when SmtpUser is "resend")
+	if strings.TrimSpace(body.SmtpHost) != "" {
+		rawExisting, _ := s.store.GetSystemConfigRaw(r.Context(), s.cfg.WxAppID, s.cfg.WxSecret)
+		candidate := body
+		if candidate.SmtpPass == db.MaskedSecretPlaceholder {
+			candidate.SmtpPass = rawExisting.SmtpPass
+		}
+		if err := s.currentSMTPConfig(candidate).ValidateConfig(); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+
 	if err := s.store.UpdateSystemConfig(r.Context(), body, s.cfg.WxAppID, s.cfg.WxSecret); err != nil {
 		writeError(w, http.StatusInternalServerError, "保存系统配置失败: "+err.Error())
 		return
@@ -375,7 +390,7 @@ func (s *Server) handleAdminTestSMTP(w http.ResponseWriter, r *http.Request, adm
 	}
 	validTo, err := mail.ValidateEmail(toEmail)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "请输入用于接收测试邮件的有效邮箱地址")
+		writeError(w, http.StatusBadRequest, "请输入用于接收测试邮件的有效收件邮箱地址")
 		return
 	}
 
@@ -383,7 +398,7 @@ func (s *Server) handleAdminTestSMTP(w http.ResponseWriter, r *http.Request, adm
 	useCfg := rawCfg
 	if body.Config != nil {
 		useCfg = *body.Config
-		if useCfg.SmtpPass == db.MaskedSecretPlaceholder || useCfg.SmtpPass == "" {
+		if useCfg.SmtpPass == db.MaskedSecretPlaceholder || (useCfg.SmtpPass == "" && useCfg.SmtpPassSet) {
 			useCfg.SmtpPass = rawCfg.SmtpPass
 		}
 		if useCfg.SiteTitle == "" {
@@ -392,8 +407,8 @@ func (s *Server) handleAdminTestSMTP(w http.ResponseWriter, r *http.Request, adm
 	}
 
 	smtpCfg := s.currentSMTPConfig(useCfg)
-	if !smtpCfg.IsConfigured() {
-		writeError(w, http.StatusBadRequest, "请先完整填写 SMTP 服务器地址、端口、发信账号与密码/授权码")
+	if err := smtpCfg.ValidateConfig(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if err := mail.SendTestMail(smtpCfg, useCfg.SiteTitle, validTo); err != nil {
@@ -402,7 +417,7 @@ func (s *Server) handleAdminTestSMTP(w http.ResponseWriter, r *http.Request, adm
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
-		"message": "测试邮件已成功发送至 " + validTo,
+		"message": fmt.Sprintf("测试邮件已通过 %s (%s) 成功发送至 %s", strings.TrimSpace(smtpCfg.Host), smtpCfg.EffectiveFrom(), validTo),
 	})
 }
 

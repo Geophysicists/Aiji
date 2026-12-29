@@ -5,6 +5,9 @@ import {
   CheckCircle2,
   Copy,
   Database,
+  Eye,
+  EyeOff,
+  Globe,
   HardDrive,
   KeyRound,
   Lock,
@@ -43,20 +46,145 @@ interface Props {
 
 type AdminTab = 'overview' | 'users' | 'mail_policy' | 'integrations';
 
-const SMTP_PRESETS: Array<{
+interface SmtpPresetItem {
+  id: string;
   label: string;
+  category: 'domain' | 'standard';
   host: string;
   port: number;
-  ssl: 'ssl' | 'starttls';
+  ssl: 'ssl' | 'starttls' | 'none';
+  defaultUser?: string;
+  userPlaceholder: string;
+  passPlaceholder: string;
+  fromPlaceholder: string;
   hint: string;
-}> = [
-  { label: 'QQ 邮箱', host: 'smtp.qq.com', port: 465, ssl: 'ssl', hint: '密码栏请填写 QQ 邮箱 16 位 SMTP 授权码' },
-  { label: '腾讯企业邮', host: 'smtp.exmail.qq.com', port: 465, ssl: 'ssl', hint: '开启客户端专用密码后填入' },
-  { label: '163 网易邮箱', host: 'smtp.163.com', port: 465, ssl: 'ssl', hint: '密码栏请填写 163 邮箱 SMTP 授权密码' },
-  { label: '阿里企业邮箱', host: 'smtp.qiye.aliyun.com', port: 465, ssl: 'ssl', hint: '使用完整邮箱地址作为发信账号' },
-  { label: 'Gmail', host: 'smtp.gmail.com', port: 465, ssl: 'ssl', hint: '需开启两步验证并使用 Google 应用专用密码' },
-  { label: 'Outlook / 365', host: 'smtp.office365.com', port: 587, ssl: 'starttls', hint: '端口 587 · STARTTLS 模式' },
+}
+
+const SMTP_PRESETS: SmtpPresetItem[] = [
+  {
+    id: 'resend',
+    label: 'Resend 域名邮箱',
+    category: 'domain',
+    host: 'smtp.resend.com',
+    port: 465,
+    ssl: 'ssl',
+    defaultUser: 'resend',
+    userPlaceholder: 'resend（固定字面量，非邮箱地址）',
+    passPlaceholder: '填写 Resend API Key（re_xxxxxxxx）',
+    fromPlaceholder: 'noreply@academic.vip（已在 Resend 验证的域名邮箱）',
+    hint: '登录账号已自动填为固定字面量 resend；请填入 Resend Key 与已验证域名的发件人邮箱（如 noreply@academic.vip）',
+  },
+  {
+    id: 'sendgrid',
+    label: 'SendGrid 域名发信',
+    category: 'domain',
+    host: 'smtp.sendgrid.net',
+    port: 465,
+    ssl: 'ssl',
+    defaultUser: 'apikey',
+    userPlaceholder: 'apikey（固定字面量）',
+    passPlaceholder: '填写 SendGrid API Key（SG.xxxx）',
+    fromPlaceholder: 'noreply@yourdomain.com',
+    hint: '登录账号已自动填为固定值 apikey；请填写 SendGrid Key 与已认证域名发件邮箱',
+  },
+  {
+    id: 'brevo',
+    label: 'Brevo 域名发信',
+    category: 'domain',
+    host: 'smtp-relay.brevo.com',
+    port: 587,
+    ssl: 'starttls',
+    userPlaceholder: 'xxx@smtp-brevo.com',
+    passPlaceholder: '填写 Brevo SMTP Key',
+    fromPlaceholder: 'noreply@yourdomain.com',
+    hint: '端口 587 · STARTTLS，发件人显示邮箱请填已验证的自有域名邮箱',
+  },
+  {
+    id: 'exmail_qq',
+    label: '腾讯企业邮',
+    category: 'domain',
+    host: 'smtp.exmail.qq.com',
+    port: 465,
+    ssl: 'ssl',
+    userPlaceholder: 'noreply@yourdomain.com',
+    passPlaceholder: '客户端专用密码',
+    fromPlaceholder: '默认与登录账号一致',
+    hint: '腾讯企业邮箱：开启客户端专用密码后填入',
+  },
+  {
+    id: 'aliyun_qiye',
+    label: '阿里企业邮箱',
+    category: 'domain',
+    host: 'smtp.qiye.aliyun.com',
+    port: 465,
+    ssl: 'ssl',
+    userPlaceholder: 'noreply@yourdomain.com',
+    passPlaceholder: '邮箱密码或三方客户端安全密码',
+    fromPlaceholder: '默认与登录账号一致',
+    hint: '阿里企业邮箱：使用完整域名邮箱地址作为登录账号',
+  },
+  {
+    id: 'qq',
+    label: 'QQ 邮箱',
+    category: 'standard',
+    host: 'smtp.qq.com',
+    port: 465,
+    ssl: 'ssl',
+    userPlaceholder: 'yourname@qq.com',
+    passPlaceholder: '填写 QQ 邮箱 16 位 SMTP 授权码',
+    fromPlaceholder: '默认与登录账号一致',
+    hint: '密码栏请填写 QQ 邮箱 16 位 SMTP 授权码（非 QQ 登录密码）',
+  },
+  {
+    id: '163',
+    label: '163 网易邮箱',
+    category: 'standard',
+    host: 'smtp.163.com',
+    port: 465,
+    ssl: 'ssl',
+    userPlaceholder: 'yourname@163.com',
+    passPlaceholder: '填写 163 邮箱 SMTP 授权密码',
+    fromPlaceholder: '默认与登录账号一致',
+    hint: '密码栏请填写 163 邮箱客户端 SMTP 授权密码',
+  },
+  {
+    id: 'gmail',
+    label: 'Gmail',
+    category: 'standard',
+    host: 'smtp.gmail.com',
+    port: 465,
+    ssl: 'ssl',
+    userPlaceholder: 'yourname@gmail.com',
+    passPlaceholder: 'Google 16 位应用专用密码',
+    fromPlaceholder: '默认与登录账号一致',
+    hint: '需开启 Google 两步验证并使用应用专用密码',
+  },
+  {
+    id: 'outlook',
+    label: 'Outlook / 365',
+    category: 'standard',
+    host: 'smtp.office365.com',
+    port: 587,
+    ssl: 'starttls',
+    userPlaceholder: 'yourname@yourdomain.com',
+    passPlaceholder: '应用专用密码或账号密码',
+    fromPlaceholder: '默认与登录账号一致',
+    hint: '端口 587 · STARTTLS 加密模式（已兼容 AUTH LOGIN 认证）',
+  },
 ];
+
+function inferSiteRootDomain(): string {
+  if (typeof window === 'undefined') return 'yourdomain.com';
+  const host = window.location.hostname.toLowerCase();
+  if (!host || host === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(host)) {
+    return 'academic.vip';
+  }
+  const parts = host.split('.');
+  if (parts.length >= 2) {
+    return parts.slice(-2).join('.');
+  }
+  return host;
+}
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 B';
@@ -119,10 +247,12 @@ export const AdminConsolePage: React.FC<Props> = ({ onBackToWorkbench, onSession
   const [editStatus, setEditStatus] = useState<'active' | 'disabled'>('active');
   const [editNewPass, setEditNewPass] = useState('');
 
-  // Test email target
+  // SMTP UI & Test email state
   const [testEmailTo, setTestEmailTo] = useState('');
   const [testingSmtp, setTestingSmtp] = useState(false);
   const [savingCfg, setSavingCfg] = useState(false);
+  const [showSmtpPass, setShowSmtpPass] = useState(false);
+  const [forceCustomMode, setForceCustomMode] = useState(false);
 
   const showNotice = useCallback(
     (text: string, type: 'success' | 'error' | 'info' = 'success') => {
@@ -306,15 +436,39 @@ export const AdminConsolePage: React.FC<Props> = ({ onBackToWorkbench, onSession
     }
   };
 
+  const validateSmtpDraft = (cfg: SystemConfig): string | null => {
+    const host = cfg.smtpHost.trim();
+    if (!host) return null;
+    if (!cfg.smtpPort || cfg.smtpPort < 1 || cfg.smtpPort > 65535) {
+      return '请填写有效的 SMTP 端口号（1 ~ 65535）';
+    }
+    const user = cfg.smtpUser.trim();
+    if (!user && cfg.smtpSslMode !== 'none') {
+      return '请填写 SMTP 登录账号（例如固定字面量 resend 或发信邮箱地址）';
+    }
+    if (user && !cfg.smtpPassSet && !(cfg.smtpPass || '').trim()) {
+      return '请填写 SMTP 授权码 / API Key';
+    }
+    if (user && !user.includes('@') && !cfg.smtpFrom.trim()) {
+      return `当前 SMTP 登录账号「${user}」不是邮箱地址，必须填写「发件人显示邮箱」（例如 noreply@${inferSiteRootDomain()}）`;
+    }
+    return null;
+  };
+
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!sysConfig) return;
+    const errHint = validateSmtpDraft(sysConfig);
+    if (errHint) {
+      showNotice(errHint, 'error');
+      return;
+    }
     setSavingCfg(true);
     try {
       const res = await aijiApi.admin.updateConfig(sysConfig);
       setSysConfig(res.config);
       await onSessionChanged?.();
-      showNotice('系统策略与邮件服务配置已保存生效');
+      showNotice('系统策略与自定义网站邮箱 SMTP 配置已保存入库并生效');
       await loadAdminDashboardData();
     } catch (err) {
       showNotice(err instanceof Error ? err.message : '保存配置失败', 'error');
@@ -325,6 +479,15 @@ export const AdminConsolePage: React.FC<Props> = ({ onBackToWorkbench, onSession
 
   const handleSendTestEmail = async () => {
     if (!sysConfig) return;
+    if (!sysConfig.smtpHost.trim()) {
+      showNotice('请先填写 SMTP 服务器地址', 'error');
+      return;
+    }
+    const errHint = validateSmtpDraft(sysConfig);
+    if (errHint) {
+      showNotice(errHint, 'error');
+      return;
+    }
     setTestingSmtp(true);
     try {
       const res = await aijiApi.admin.testSmtp(testEmailTo, sysConfig);
@@ -332,6 +495,34 @@ export const AdminConsolePage: React.FC<Props> = ({ onBackToWorkbench, onSession
     } catch (err) {
       showNotice(err instanceof Error ? err.message : '发送测试邮件失败', 'error');
     } finally {
+      setTestingSmtp(false);
+    }
+  };
+
+  const handleSaveAndTestEmail = async () => {
+    if (!sysConfig) return;
+    if (!sysConfig.smtpHost.trim()) {
+      showNotice('请先填写 SMTP 服务器地址', 'error');
+      return;
+    }
+    const errHint = validateSmtpDraft(sysConfig);
+    if (errHint) {
+      showNotice(errHint, 'error');
+      return;
+    }
+    setSavingCfg(true);
+    setTestingSmtp(true);
+    try {
+      const saved = await aijiApi.admin.updateConfig(sysConfig);
+      setSysConfig(saved.config);
+      await onSessionChanged?.();
+      const res = await aijiApi.admin.testSmtp(testEmailTo, saved.config);
+      showNotice(`配置已保存，且${res.message}`);
+      await loadAdminDashboardData();
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : '保存或测试发信失败', 'error');
+    } finally {
+      setSavingCfg(false);
       setTestingSmtp(false);
     }
   };
@@ -970,148 +1161,433 @@ export const AdminConsolePage: React.FC<Props> = ({ onBackToWorkbench, onSession
                   </div>
                 </div>
 
-                <div className="surface-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                  <div>
-                    <h3 style={{ margin: 0, fontSize: 16 }}>SMTP 发信邮箱配置（注册验证码与找回密码）</h3>
-                    <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 4 }}>
-                      点击下方常用邮箱服务商可一键填入服务器地址与 SSL 端口：
-                    </div>
-                  </div>
+                {(() => {
+                  const matchedPreset = !forceCustomMode
+                    ? SMTP_PRESETS.find(
+                        (p) => p.host.toLowerCase() === sysConfig.smtpHost.trim().toLowerCase()
+                      )
+                    : undefined;
+                  const isCustomMode = forceCustomMode || !matchedPreset;
+                  const isResendMode =
+                    sysConfig.smtpHost.trim().toLowerCase() === 'smtp.resend.com' ||
+                    sysConfig.smtpUser.trim().toLowerCase() === 'resend';
+                  const isNonEmailUser =
+                    Boolean(sysConfig.smtpUser.trim()) && !sysConfig.smtpUser.includes('@');
+                  const rootDomain = inferSiteRootDomain();
 
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    {SMTP_PRESETS.map((p) => (
-                      <button
-                        key={p.label}
-                        type="button"
-                        className="pill-chip"
-                        onClick={() => {
-                          setSysConfig({
-                            ...sysConfig,
-                            smtpHost: p.host,
-                            smtpPort: p.port,
-                            smtpSslMode: p.ssl,
-                          });
-                          showNotice(`${p.label}预设已填入：${p.hint}`, 'info');
+                  return (
+                    <div className="surface-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'flex-start',
+                          flexWrap: 'wrap',
+                          gap: 10,
                         }}
                       >
-                        {p.label}
-                      </button>
-                    ))}
-                  </div>
+                        <div>
+                          <h3 style={{ margin: 0, fontSize: 16 }}>
+                            自定义网站邮箱 / SMTP 发信配置（注册验证码与找回密码）
+                          </h3>
+                          <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 4 }}>
+                            支持自有网站域名邮箱（自建邮局、Resend、SendGrid、企业邮）或个人邮箱，也可完全自由填写自定义 SMTP 参数：
+                          </div>
+                        </div>
+                        {sysConfig.smtpHost && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => {
+                              setForceCustomMode(true);
+                              setSysConfig({
+                                ...sysConfig,
+                                smtpHost: '',
+                                smtpPort: 465,
+                                smtpSslMode: 'ssl',
+                                smtpUser: '',
+                                smtpPass: '',
+                                smtpPassSet: false,
+                                smtpFrom: '',
+                                smtpFromName: '',
+                                smtpReplyTo: '',
+                              });
+                              showNotice('已清空当前表单中的 SMTP 参数（点击保存后生效）', 'info');
+                            }}
+                          >
+                            清空重填
+                          </button>
+                        )}
+                      </div>
 
-                  <div className="form-grid">
-                    <div className="form-field">
-                      <label className="form-label">SMTP 服务器地址</label>
-                      <input
-                        className="input-field"
-                        value={sysConfig.smtpHost}
-                        onChange={(e) =>
-                          setSysConfig({ ...sysConfig, smtpHost: e.target.value })
-                        }
-                        placeholder="例如：smtp.qq.com"
-                      />
-                    </div>
-                    <div className="form-field">
-                      <label className="form-label">端口</label>
-                      <input
-                        type="number"
-                        className="input-field"
-                        value={sysConfig.smtpPort}
-                        onChange={(e) =>
-                          setSysConfig({
-                            ...sysConfig,
-                            smtpPort: Number(e.target.value) || 465,
-                          })
-                        }
-                      />
-                    </div>
-                    <div className="form-field">
-                      <label className="form-label">加密模式</label>
-                      <select
-                        className="select-field"
-                        value={sysConfig.smtpSslMode}
-                        onChange={(e) =>
-                          setSysConfig({
-                            ...sysConfig,
-                            smtpSslMode: e.target.value as SystemConfig['smtpSslMode'],
-                          })
-                        }
+                      {/* Provider Mode & Quick Preset Bar */}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                          <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                            网站域名发信：
+                          </span>
+                          <button
+                            type="button"
+                            className={`pill-chip ${isCustomMode ? 'active' : ''}`}
+                            onClick={() => {
+                              setForceCustomMode(true);
+                              showNotice(
+                                '已切换为自定义网站邮箱模式：可自由填写任意 SMTP 地址、端口、非邮箱固定账号及自有域名发件邮箱',
+                                'info'
+                              );
+                            }}
+                          >
+                            <Globe size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                            自定义网站邮箱 (自由填写)
+                          </button>
+                          {SMTP_PRESETS.filter((p) => p.category === 'domain').map((p) => (
+                            <button
+                              key={p.id}
+                              type="button"
+                              className={`pill-chip ${matchedPreset?.id === p.id ? 'active' : ''}`}
+                              onClick={() => {
+                                setForceCustomMode(false);
+                                setSysConfig({
+                                  ...sysConfig,
+                                  smtpHost: p.host,
+                                  smtpPort: p.port,
+                                  smtpSslMode: p.ssl,
+                                  smtpUser: p.defaultUser ? p.defaultUser : sysConfig.smtpUser,
+                                  smtpFrom:
+                                    p.defaultUser && !sysConfig.smtpFrom.trim()
+                                      ? `noreply@${rootDomain}`
+                                      : sysConfig.smtpFrom,
+                                });
+                                showNotice(`${p.label}预设已填入：${p.hint}`, 'info');
+                              }}
+                            >
+                              {p.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                          <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>
+                            常用公共邮箱：
+                          </span>
+                          {SMTP_PRESETS.filter((p) => p.category === 'standard').map((p) => (
+                            <button
+                              key={p.id}
+                              type="button"
+                              className={`pill-chip ${matchedPreset?.id === p.id ? 'active' : ''}`}
+                              onClick={() => {
+                                setForceCustomMode(false);
+                                setSysConfig({
+                                  ...sysConfig,
+                                  smtpHost: p.host,
+                                  smtpPort: p.port,
+                                  smtpSslMode: p.ssl,
+                                });
+                                showNotice(`${p.label}预设已填入：${p.hint}`, 'info');
+                              }}
+                            >
+                              {p.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Smart Guide Callout for Resend / Custom Domain SMTP */}
+                      <div
+                        style={{
+                          padding: '10px 13px',
+                          borderRadius: 10,
+                          background: 'var(--bg-subtle)',
+                          borderLeft: '3px solid var(--accent-primary)',
+                          fontSize: 12.5,
+                          color: 'var(--text-secondary)',
+                          lineHeight: 1.65,
+                        }}
                       >
-                        <option value="ssl">SSL / TLS 加密（推荐，常规 465 端口）</option>
-                        <option value="starttls">STARTTLS 升级加密（常规 587 端口）</option>
-                        <option value="none">无加密（内网 25 端口）</option>
-                      </select>
-                    </div>
-                    <div className="form-field">
-                      <label className="form-label">SMTP 登录账号（发信邮箱）</label>
-                      <input
-                        className="input-field"
-                        value={sysConfig.smtpUser}
-                        onChange={(e) =>
-                          setSysConfig({ ...sysConfig, smtpUser: e.target.value })
-                        }
-                        placeholder="yourname@qq.com"
-                      />
-                    </div>
-                    <div className="form-field">
-                      <label className="form-label">
-                        SMTP 授权码 / 密码 {sysConfig.smtpPassSet ? '（已配置，留默认星号则保持不变）' : ''}
-                      </label>
-                      <input
-                        type="password"
-                        className="input-field"
-                        value={sysConfig.smtpPass || ''}
-                        onChange={(e) =>
-                          setSysConfig({ ...sysConfig, smtpPass: e.target.value })
-                        }
-                        placeholder="输入邮箱 SMTP 授权码"
-                      />
-                    </div>
-                    <div className="form-field">
-                      <label className="form-label">发件人显示邮箱（留空则同登录账号）</label>
-                      <input
-                        className="input-field"
-                        value={sysConfig.smtpFrom}
-                        onChange={(e) =>
-                          setSysConfig({ ...sysConfig, smtpFrom: e.target.value })
-                        }
-                        placeholder="默认与 SMTP 登录账号一致"
-                      />
-                    </div>
-                  </div>
+                        {isResendMode ? (
+                          <>
+                            <strong>Resend 网站域名发信提示：</strong>服务器填{' '}
+                            <code>smtp.resend.com</code>，端口 <code>465</code>（SSL/TLS 加密）或{' '}
+                            <code>587</code>（STARTTLS），<strong>SMTP 登录账号固定填字面量</strong>{' '}
+                            <code>resend</code>（不是邮箱地址），授权码/密码填你的{' '}
+                            <code>Resend API Key</code>，<strong>发件人显示邮箱</strong>必填已在 Resend
+                            验证通过的网站域名邮箱（如 <code>noreply@{rootDomain}</code>）。
+                          </>
+                        ) : isCustomMode ? (
+                          <>
+                            <strong>自定义网站邮箱模式：</strong>可配置任意自建域名邮局（Postfix /
+                            Mailcow / Poste.io / Stalwart）或第三方 SMTP 网关；登录账号既支持邮箱格式，也支持固定用户名（当登录账号不含{' '}
+                            <code>@</code> 时，请务必填写「发件人显示邮箱」）。
+                          </>
+                        ) : (
+                          <>
+                            <strong>{matchedPreset?.label}配置说明：</strong>
+                            {matchedPreset?.hint}
+                          </>
+                        )}
+                      </div>
 
-                  <div
-                    style={{
-                      padding: 12,
-                      borderRadius: 10,
-                      background: 'var(--bg-subtle)',
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      alignItems: 'center',
-                      gap: 10,
-                    }}
-                  >
-                    <input
-                      type="email"
-                      className="input-field"
-                      style={{ maxWidth: 280 }}
-                      value={testEmailTo}
-                      onChange={(e) => setTestEmailTo(e.target.value)}
-                      placeholder="输入用于接收测试邮件的邮箱"
-                    />
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      disabled={testingSmtp || !testEmailTo.includes('@')}
-                      onClick={handleSendTestEmail}
-                    >
-                      <Send size={13} /> {testingSmtp ? '正在发送测试邮件...' : '发送测试邮件'}
-                    </button>
-                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                      可先点击测试验证连通性，再点击下方保存配置
-                    </span>
-                  </div>
-                </div>
+                      <div className="form-grid">
+                        <div className="form-field">
+                          <label className="form-label">SMTP 服务器地址 *</label>
+                          <input
+                            type="text"
+                            className="input-field"
+                            autoComplete="off"
+                            spellCheck={false}
+                            value={sysConfig.smtpHost}
+                            onChange={(e) =>
+                              setSysConfig({ ...sysConfig, smtpHost: e.target.value })
+                            }
+                            placeholder={`例如：smtp.resend.com 或 mail.${rootDomain}`}
+                          />
+                        </div>
+
+                        <div className="form-field">
+                          <div
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: 6,
+                              flexWrap: 'wrap',
+                            }}
+                          >
+                            <label className="form-label" style={{ marginBottom: 0 }}>
+                              端口 *
+                            </label>
+                            <span style={{ display: 'flex', gap: 6, fontSize: 11.5 }}>
+                              {[
+                                { port: 465, ssl: 'ssl' as const, tag: '465·SSL' },
+                                { port: 587, ssl: 'starttls' as const, tag: '587·STARTTLS' },
+                                { port: 2465, ssl: 'ssl' as const, tag: '2465·SSL' },
+                                { port: 25, ssl: 'none' as const, tag: '25' },
+                              ].map((q) => (
+                                <button
+                                  key={q.tag}
+                                  type="button"
+                                  style={{
+                                    border: 'none',
+                                    background: 'transparent',
+                                    padding: 0,
+                                    cursor: 'pointer',
+                                    color:
+                                      sysConfig.smtpPort === q.port
+                                        ? 'var(--accent-primary)'
+                                        : 'var(--text-muted)',
+                                    fontWeight: sysConfig.smtpPort === q.port ? 700 : 400,
+                                  }}
+                                  onClick={() =>
+                                    setSysConfig({
+                                      ...sysConfig,
+                                      smtpPort: q.port,
+                                      smtpSslMode: q.ssl,
+                                    })
+                                  }
+                                >
+                                  {q.tag}
+                                </button>
+                              ))}
+                            </span>
+                          </div>
+                          <input
+                            type="number"
+                            min={1}
+                            max={65535}
+                            className="input-field"
+                            value={sysConfig.smtpPort || ''}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const num = raw === '' ? 0 : Math.min(65535, Math.max(0, Number(raw)));
+                              setSysConfig({
+                                ...sysConfig,
+                                smtpPort: num,
+                              });
+                            }}
+                            placeholder="465"
+                          />
+                        </div>
+
+                        <div className="form-field">
+                          <label className="form-label">加密模式</label>
+                          <select
+                            className="select-field"
+                            value={sysConfig.smtpSslMode}
+                            onChange={(e) =>
+                              setSysConfig({
+                                ...sysConfig,
+                                smtpSslMode: e.target.value as SystemConfig['smtpSslMode'],
+                              })
+                            }
+                          >
+                            <option value="ssl">SSL / TLS 加密（推荐，常规 465 / 2465 端口）</option>
+                            <option value="starttls">STARTTLS 升级加密（常规 587 / 2587 端口）</option>
+                            <option value="none">无加密（内网中继 25 端口）</option>
+                          </select>
+                        </div>
+
+                        <div className="form-field">
+                          <label className="form-label">
+                            SMTP 登录账号（支持固定字面量如 resend 或邮箱）
+                          </label>
+                          <input
+                            type="text"
+                            className="input-field"
+                            autoComplete="off"
+                            spellCheck={false}
+                            value={sysConfig.smtpUser}
+                            onChange={(e) =>
+                              setSysConfig({ ...sysConfig, smtpUser: e.target.value })
+                            }
+                            placeholder={
+                              matchedPreset?.userPlaceholder ||
+                              `例如：resend 或 noreply@${rootDomain}`
+                            }
+                          />
+                        </div>
+
+                        <div className="form-field">
+                          <label className="form-label">
+                            SMTP 授权码 / 密码 / API Key{' '}
+                            {sysConfig.smtpPassSet ? '（已入库保存，保持星号则不改）' : ''}
+                          </label>
+                          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                            <input
+                              type={showSmtpPass ? 'text' : 'password'}
+                              className="input-field"
+                              style={{ flex: 1 }}
+                              autoComplete="new-password"
+                              spellCheck={false}
+                              value={sysConfig.smtpPass || ''}
+                              onFocus={() => {
+                                if (sysConfig.smtpPass === '********') {
+                                  setSysConfig({ ...sysConfig, smtpPass: '' });
+                                }
+                              }}
+                              onBlur={() => {
+                                if (sysConfig.smtpPassSet && !sysConfig.smtpPass) {
+                                  setSysConfig({ ...sysConfig, smtpPass: '********' });
+                                }
+                              }}
+                              onChange={(e) =>
+                                setSysConfig({ ...sysConfig, smtpPass: e.target.value })
+                              }
+                              placeholder={
+                                matchedPreset?.passPlaceholder ||
+                                '输入 SMTP 授权码、密码或 Resend Key (re_...)'
+                              }
+                            />
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              title={showSmtpPass ? '隐藏密钥' : '显示密钥以核对'}
+                              onClick={() => setShowSmtpPass((v) => !v)}
+                            >
+                              {showSmtpPass ? <EyeOff size={15} /> : <Eye size={15} />}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="form-field">
+                          <label
+                            className="form-label"
+                            style={
+                              isNonEmailUser && !sysConfig.smtpFrom.trim()
+                                ? { color: 'var(--color-fou)', fontWeight: 700 }
+                                : undefined
+                            }
+                          >
+                            {isNonEmailUser
+                              ? '发件人显示邮箱 *（登录账号非邮箱，此项必填）'
+                              : '发件人显示邮箱（留空则同登录账号）'}
+                          </label>
+                          <input
+                            type="email"
+                            className="input-field"
+                            autoComplete="off"
+                            spellCheck={false}
+                            required={isNonEmailUser}
+                            value={sysConfig.smtpFrom}
+                            onChange={(e) =>
+                              setSysConfig({ ...sysConfig, smtpFrom: e.target.value })
+                            }
+                            placeholder={
+                              matchedPreset?.fromPlaceholder || `例如：noreply@${rootDomain}`
+                            }
+                          />
+                        </div>
+
+                        <div className="form-field">
+                          <label className="form-label">发件人显示名称（可选）</label>
+                          <input
+                            type="text"
+                            className="input-field"
+                            value={sysConfig.smtpFromName || ''}
+                            onChange={(e) =>
+                              setSysConfig({ ...sysConfig, smtpFromName: e.target.value })
+                            }
+                            placeholder={`留空默认使用站点名称（${sysConfig.siteTitle || 'Ai 记'}）`}
+                          />
+                        </div>
+
+                        <div className="form-field">
+                          <label className="form-label">回复接收邮箱 Reply-To（可选）</label>
+                          <input
+                            type="email"
+                            className="input-field"
+                            value={sysConfig.smtpReplyTo || ''}
+                            onChange={(e) =>
+                              setSysConfig({ ...sysConfig, smtpReplyTo: e.target.value })
+                            }
+                            placeholder={`选填：当发件人为 noreply@${rootDomain} 时用于接收用户回信`}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Test & Verification Bar */}
+                      <div
+                        style={{
+                          padding: 12,
+                          borderRadius: 10,
+                          background: 'var(--bg-subtle)',
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          alignItems: 'center',
+                          gap: 10,
+                        }}
+                      >
+                        <input
+                          type="email"
+                          className="input-field"
+                          style={{ maxWidth: 280 }}
+                          value={testEmailTo}
+                          onChange={(e) => setTestEmailTo(e.target.value)}
+                          placeholder="输入你的常用收件邮箱用于测试"
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          disabled={testingSmtp || savingCfg || !testEmailTo.includes('@')}
+                          onClick={handleSendTestEmail}
+                        >
+                          <Send size={13} /> {testingSmtp && !savingCfg ? '正在发送测试邮件...' : '发送测试邮件'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          disabled={testingSmtp || savingCfg || !testEmailTo.includes('@')}
+                          onClick={handleSaveAndTestEmail}
+                        >
+                          <CheckCircle2 size={13} />{' '}
+                          {savingCfg && testingSmtp ? '正在保存并测试...' : '保存配置并发送测试邮件'}
+                        </button>
+                        <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                          可直接测试当前填写的参数，或一键保存入库并发信验证
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div>
                   <button type="submit" className="btn btn-primary" disabled={savingCfg}>

@@ -60,6 +60,8 @@ export interface SystemConfig {
   smtpPass?: string;
   smtpPassSet: boolean;
   smtpFrom: string;
+  smtpFromName: string;
+  smtpReplyTo: string;
   smtpSslMode: 'ssl' | 'starttls' | 'none';
   wxAppId: string;
   wxSecret?: string;

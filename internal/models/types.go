@@ -366,6 +366,8 @@ type SystemConfig struct {
 	SmtpPass                 string `json:"smtpPass,omitempty"`
 	SmtpPassSet              bool   `json:"smtpPassSet"`
 	SmtpFrom                 string `json:"smtpFrom"`
+	SmtpFromName             string `json:"smtpFromName"`
+	SmtpReplyTo              string `json:"smtpReplyTo"`
 	SmtpSSLMode              string `json:"smtpSslMode"` // "ssl" | "starttls" | "none"
 	WxAppID                  string `json:"wxAppId"`
 	WxSecret                 string `json:"wxSecret,omitempty"`

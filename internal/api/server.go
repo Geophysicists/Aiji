@@ -133,12 +133,14 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 
 func (s *Server) currentSMTPConfig(sysCfg models.SystemConfig) mail.SMTPConfig {
 	return mail.SMTPConfig{
-		Host:    sysCfg.SmtpHost,
-		Port:    sysCfg.SmtpPort,
-		User:    sysCfg.SmtpUser,
-		Pass:    sysCfg.SmtpPass,
-		From:    sysCfg.SmtpFrom,
-		SSLMode: sysCfg.SmtpSSLMode,
+		Host:     sysCfg.SmtpHost,
+		Port:     sysCfg.SmtpPort,
+		User:     sysCfg.SmtpUser,
+		Pass:     sysCfg.SmtpPass,
+		From:     sysCfg.SmtpFrom,
+		FromName: sysCfg.SmtpFromName,
+		ReplyTo:  sysCfg.SmtpReplyTo,
+		SSLMode:  sysCfg.SmtpSSLMode,
 	}
 }
 
@@ -187,7 +189,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":     "ok",
 		"app":        "Ai 记 (Aiji)",
-		"version":    "2.3.1",
+		"version":    "2.3.2",
 		"serverTime": time.Now().UnixMilli(),
 	})
 }

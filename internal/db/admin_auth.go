@@ -77,6 +77,12 @@ func (s *Store) GetSystemConfigRaw(ctx context.Context, envWxAppID, envWxSecret 
 	if v, ok := kv["smtp_from"]; ok {
 		cfg.SmtpFrom = strings.TrimSpace(v)
 	}
+	if v, ok := kv["smtp_from_name"]; ok {
+		cfg.SmtpFromName = strings.TrimSpace(v)
+	}
+	if v, ok := kv["smtp_reply_to"]; ok {
+		cfg.SmtpReplyTo = strings.TrimSpace(v)
+	}
 	if v, ok := kv["smtp_ssl_mode"]; ok && v != "" {
 		cfg.SmtpSSLMode = v
 	}
@@ -112,11 +118,11 @@ func (s *Store) UpdateSystemConfig(ctx context.Context, next models.SystemConfig
 		return err
 	}
 
-	smtpPass := next.SmtpPass
+	smtpPass := strings.TrimSpace(next.SmtpPass)
 	if smtpPass == MaskedSecretPlaceholder {
 		smtpPass = existing.SmtpPass
 	}
-	wxSecret := next.WxSecret
+	wxSecret := strings.TrimSpace(next.WxSecret)
 	if wxSecret == MaskedSecretPlaceholder {
 		wxSecret = existing.WxSecret
 	}
@@ -125,7 +131,7 @@ func (s *Store) UpdateSystemConfig(ctx context.Context, next models.SystemConfig
 		title = "Ai 记"
 	}
 	port := next.SmtpPort
-	if port <= 0 {
+	if port <= 0 || port > 65535 {
 		port = 465
 	}
 	sslMode := strings.ToLower(strings.TrimSpace(next.SmtpSSLMode))
@@ -143,6 +149,8 @@ func (s *Store) UpdateSystemConfig(ctx context.Context, next models.SystemConfig
 		{"smtp_user", strings.TrimSpace(next.SmtpUser)},
 		{"smtp_pass", smtpPass},
 		{"smtp_from", strings.TrimSpace(next.SmtpFrom)},
+		{"smtp_from_name", strings.TrimSpace(next.SmtpFromName)},
+		{"smtp_reply_to", strings.TrimSpace(next.SmtpReplyTo)},
 		{"smtp_ssl_mode", sslMode},
 		{"wx_appid", strings.TrimSpace(next.WxAppID)},
 		{"wx_secret", wxSecret},
