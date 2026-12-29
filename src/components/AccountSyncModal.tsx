@@ -29,6 +29,9 @@ export const AccountSyncModal: React.FC<Props> = ({
     currentUser,
     isAuthenticated,
     authConfig,
+    pendingWriteCount,
+    lastWriteError,
+    retryPendingWrites,
     syncStatus,
     lastSyncedAt,
     loginAccount,
@@ -168,14 +171,20 @@ export const AccountSyncModal: React.FC<Props> = ({
               }}
             >
               <span style={{ fontWeight: 650, display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Cloud size={15} /> 云端同步状态
+                <Cloud size={15} /> 云端数据库直连状态
               </span>
-              <span className={`badge ${syncStatus === 'offline' ? 'badge-fou' : 'badge-gui'}`}>
-                {syncStatus === 'offline'
-                  ? '离线本地缓存中'
-                  : syncStatus === 'syncing'
-                  ? '正在同步...'
-                  : '已实时同步'}
+              <span
+                className={`badge ${
+                  syncStatus === 'offline' || Boolean(lastWriteError) ? 'badge-fou' : 'badge-gui'
+                }`}
+              >
+                {pendingWriteCount > 0 && lastWriteError
+                  ? `待重试入库 (${pendingWriteCount})`
+                  : pendingWriteCount > 0 || syncStatus === 'syncing'
+                  ? '正在写入数据库...'
+                  : syncStatus === 'offline'
+                  ? '数据库连接异常'
+                  : '已直连实时落库'}
               </span>
             </div>
 
@@ -193,22 +202,41 @@ export const AccountSyncModal: React.FC<Props> = ({
                     : '公共体验空间'}
                 </strong>
               </div>
+              <div style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
+                持久化模式：<strong>服务端数据库直存（不落浏览器缓存）</strong>
+              </div>
+              {pendingWriteCount > 0 && (
+                <div style={{ color: 'var(--color-fou)', fontSize: 12 }}>
+                  队列中有 {pendingWriteCount} 项修改等待写入数据库
+                  {lastWriteError ? `（${lastWriteError}）` : ''}
+                </div>
+              )}
               {lastSyncedAt && !standalone && (
                 <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>
-                  最近同步时间：{new Date(lastSyncedAt).toLocaleString('zh-CN')}
+                  最近落库确认：{new Date(lastSyncedAt).toLocaleString('zh-CN')}
                 </div>
               )}
             </div>
 
             {!standalone && (
               <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => triggerManualSync()}
-                >
-                  <RefreshCw size={13} /> 立即同步最新数据
-                </button>
+                {pendingWriteCount > 0 ? (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={() => retryPendingWrites()}
+                  >
+                    <RefreshCw size={13} /> 立即重试写入数据库 ({pendingWriteCount})
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => triggerManualSync()}
+                  >
+                    <RefreshCw size={13} /> 从数据库拉取最新数据
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -223,10 +251,10 @@ export const AccountSyncModal: React.FC<Props> = ({
                 gap: 6,
               }}
             >
-              <ShieldCheck size={15} /> 安全邮箱保护与多端协同
+              <ShieldCheck size={15} /> 数据库事务直存与防丢保护
             </div>
             <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.65 }}>
-              绑定并验证个人安全邮箱后，你的物品资产、财富与还贷记录、周期订阅、价值账本与置物墙数据将保存在专属独立空间中；忘记密码时可随时通过邮箱验证码安全找回。
+              所有账本记录直接写入云端数据库事务，不再存入浏览器本地缓存；若遇到短暂网络抖动，修改会保留在内存队列中自动重试并在关闭页面前拦截提醒，彻底杜绝未同步丢数据与公用电脑缓存泄露。
             </div>
           </div>
         </div>

@@ -27,18 +27,6 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_SUBSCRIPTION_CATEGORIES,
   DEFAULT_WALL_LAYOUT,
-  SAMPLE_GOODS,
-  SAMPLE_GOODS_USAGE,
-  SAMPLE_MOOD_LOGS,
-  SAMPLE_PRICE_HISTORY,
-  SAMPLE_REMINDERS,
-  SAMPLE_SEED_ITEMS,
-  SAMPLE_SUBSCRIPTION_PAYMENTS,
-  SAMPLE_SUBSCRIPTIONS,
-  SAMPLE_TIME_SLICES,
-  SAMPLE_VALUE_RECORDS,
-  SAMPLE_WEALTH_ACCOUNTS,
-  SAMPLE_WEALTH_REPAYMENTS,
 } from '../data/seedData';
 import {
   estimateLoanInstallment,
@@ -57,8 +45,29 @@ import {
   UserAccount,
 } from '../services/apiClient';
 
-const STORAGE_KEY = 'aiji_workbench_v2';
+const LEGACY_STORAGE_KEY = 'aiji_workbench_v2';
+const LEGACY_SYNC_PREFIX = 'aiji_sync_';
 const PRIVACY_HIDE_KEY = 'aiji_amounts_hidden_v1';
+
+/**
+ * Purges any legacy business-data caches from browser localStorage so all
+ * records live exclusively in the backend database (keeping only auth JWT and UI privacy toggle).
+ */
+function purgeLegacyBrowserDataCache() {
+  try {
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(LEGACY_SYNC_PREFIX)) {
+        keysToRemove.push(k);
+      }
+    }
+    keysToRemove.forEach((k) => localStorage.removeItem(k));
+  } catch {
+    // ignore storage access errors
+  }
+}
 
 export interface PersistedBundle {
   version: number;
@@ -121,7 +130,12 @@ interface WorkbenchContextValue {
   toggleAmountsHidden: () => void;
   formatSummaryMoney: (amount: number, currency?: CurrencyCode) => string;
 
-  // Cloud DB & Account Auth
+  // Direct Cloud Database Persistence & Account Auth
+  isBootstrapping: boolean;
+  bootstrapError: string | null;
+  pendingWriteCount: number;
+  lastWriteError: string | null;
+  retryPendingWrites: () => Promise<void>;
   syncStatus: SyncStatus;
   lastSyncedAt: number | null;
   currentUser: UserAccount | null;
@@ -283,38 +297,8 @@ function normalizeBundle(parsed: Partial<PersistedBundle>): PersistedBundle {
   };
 }
 
-function createInitialLocalState(): PersistedBundle {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      return normalizeBundle(JSON.parse(raw));
-    }
-  } catch {
-    // ignore local cache read error
-  }
-  return {
-    version: 2,
-    appName: 'Ai 记 (Aiji)',
-    exportedAt: Date.now(),
-    settings: DEFAULT_SETTINGS,
-    exchangeRates: DEFAULT_EXCHANGE_RATES,
-    goods: SAMPLE_GOODS,
-    goodsUsage: SAMPLE_GOODS_USAGE,
-    goodsCategories: DEFAULT_GOODS_CATEGORIES,
-    subscriptions: SAMPLE_SUBSCRIPTIONS,
-    subscriptionCategories: DEFAULT_SUBSCRIPTION_CATEGORIES,
-    subscriptionPayments: SAMPLE_SUBSCRIPTION_PAYMENTS,
-    subscriptionPriceHistory: SAMPLE_PRICE_HISTORY,
-    reminders: SAMPLE_REMINDERS,
-    valueRecords: SAMPLE_VALUE_RECORDS,
-    wealthAccounts: SAMPLE_WEALTH_ACCOUNTS,
-    wealthRepayments: SAMPLE_WEALTH_REPAYMENTS,
-    moodLogs: SAMPLE_MOOD_LOGS,
-    timeSlices: SAMPLE_TIME_SLICES,
-    seedItems: SAMPLE_SEED_ITEMS,
-    wallLayouts: { all: DEFAULT_WALL_LAYOUT },
-    backupSnapshots: [],
-  };
+function createEmptyMemoryState(): PersistedBundle {
+  return normalizeBundle({});
 }
 
 function mergeById<T extends { id: number }>(existing: T[], incoming?: T[], deletedIds?: Set<number>): T[] {
@@ -333,7 +317,7 @@ function mergeById<T extends { id: number }>(existing: T[], incoming?: T[], dele
 }
 
 export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [bundle, setBundle] = useState<PersistedBundle>(() => createInitialLocalState());
+  const [bundle, setBundle] = useState<PersistedBundle>(() => createEmptyMemoryState());
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const [amountsHidden, setAmountsHidden] = useState<boolean>(() => {
@@ -356,6 +340,10 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     });
   }, []);
 
+  const [isBootstrapping, setIsBootstrapping] = useState<boolean>(true);
+  const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+  const [pendingWriteCount, setPendingWriteCount] = useState<number>(0);
+  const [lastWriteError, setLastWriteError] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('connecting');
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
@@ -370,6 +358,15 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [requireLoginGate, setRequireLoginGate] = useState(false);
 
   const cursorRef = useRef<number>(0);
+  const hasBootstrappedRef = useRef<boolean>(false);
+  const pendingQueueRef = useRef<SyncPushPayload[]>([]);
+  const isFlushingRef = useRef<boolean>(false);
+  const hadWriteFailureRef = useRef<boolean>(false);
+
+  // Purge any historical localStorage business data on startup
+  useEffect(() => {
+    purgeLegacyBrowserDataCache();
+  }, []);
 
   const formatSummaryMoney = useCallback(
     (amount: number, currency?: CurrencyCode) => {
@@ -389,17 +386,22 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setToasts((prev) => [...prev.slice(-3), { id, text, type }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3200);
+    }, 3600);
   }, []);
 
-  // Offline local cache mirror
+  // Warn user before closing/refreshing browser tab if any DB write is still in-flight or awaiting retry
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(bundle));
-    } catch {
-      // ignore quota warning
-    }
-  }, [bundle]);
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (pendingQueueRef.current.length > 0 || isFlushingRef.current) {
+        e.preventDefault();
+        e.returnValue = '仍有修改正在写入云端数据库，现在离开可能导致未入库修改丢失';
+        return e.returnValue;
+      }
+      return undefined;
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, []);
 
   // Apply theme attributes
   useEffect(() => {
@@ -419,8 +421,22 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, [bundle.settings.themeMode, bundle.settings.accentTheme, bundle.settings.customAccentHex]);
 
-  // Bootstrap from Go Backend on load / account change
-  const loadBootstrapFromServer = useCallback(async () => {
+  // Bootstrap directly from Go + SQL Database (no browser cache fallback)
+  const loadBootstrapFromServer = useCallback(async (opts?: { forceDiscardPending?: boolean }) => {
+    if (opts?.forceDiscardPending) {
+      pendingQueueRef.current = [];
+      setPendingWriteCount(0);
+      setLastWriteError(null);
+      hadWriteFailureRef.current = false;
+    } else if (pendingQueueRef.current.length > 0) {
+      // Never overwrite uncommitted user edits in memory with older server rows
+      return;
+    }
+
+    if (!hasBootstrappedRef.current) {
+      setIsBootstrapping(true);
+    }
+    setBootstrapError(null);
     setSyncStatus('connecting');
     try {
       const pubCfg = await aijiApi.authConfig().catch(() => null);
@@ -431,20 +447,23 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       let meRes: Awaited<ReturnType<typeof aijiApi.me>>;
       try {
         meRes = await aijiApi.me();
-      } catch {
+      } catch (err) {
         // Stale or revoked JWT token: clear and re-check once
         if (getAuthToken()) {
           setAuthToken(null);
           meRes = await aijiApi.me();
         } else {
-          throw new Error('offline');
+          throw err;
         }
       }
 
       if (meRes.requireLogin && !meRes.authenticated) {
         setCurrentUser(null);
         setIsAuthenticated(false);
+        setBundle(createEmptyMemoryState());
         setRequireLoginGate(true);
+        hasBootstrappedRef.current = true;
+        setIsBootstrapping(false);
         setSyncStatus('synced');
         return;
       }
@@ -456,8 +475,13 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setBundle(normalizeBundle(boot));
       cursorRef.current = boot.serverTime || Date.now();
       setLastSyncedAt(cursorRef.current);
+      hasBootstrappedRef.current = true;
+      setIsBootstrapping(false);
       setSyncStatus('synced');
-    } catch {
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '无法连接云端数据库';
+      setBootstrapError(msg);
+      setIsBootstrapping(false);
       setSyncStatus('offline');
     }
   }, []);
@@ -466,22 +490,104 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     loadBootstrapFromServer();
   }, [loadBootstrapFromServer]);
 
-  // Dispatch Incremental Delta Push to Go Backend
-  const dispatchDeltaPush = useCallback((payload: SyncPushPayload) => {
-    setSyncStatus('syncing');
-    aijiApi
-      .pushDelta(payload)
-      .then((res) => {
-        if (res.serverTime > cursorRef.current) {
-          cursorRef.current = res.serverTime;
+  // Flush the ordered DB write queue sequentially to PostgreSQL / SQLite
+  const flushWriteQueue = useCallback(
+    async (opts?: { silent?: boolean }): Promise<boolean> => {
+      if (isFlushingRef.current) return false;
+      if (pendingQueueRef.current.length === 0) return true;
+
+      isFlushingRef.current = true;
+      setSyncStatus('syncing');
+
+      try {
+        while (pendingQueueRef.current.length > 0) {
+          const head = pendingQueueRef.current[0];
+          try {
+            const res = await aijiApi.pushDelta(head);
+            pendingQueueRef.current.shift();
+            setPendingWriteCount(pendingQueueRef.current.length);
+            if (res.serverTime > cursorRef.current) {
+              cursorRef.current = res.serverTime;
+            }
+          } catch (err) {
+            const errMsg = err instanceof Error ? err.message : '数据库连接异常';
+            // Non-retryable business validation error (e.g. read-only synced category)
+            if (errMsg.includes('只读') || errMsg.includes('解析增量同步载荷失败')) {
+              pendingQueueRef.current.shift();
+              setPendingWriteCount(pendingQueueRef.current.length);
+              notify(`操作被数据库拒绝：${errMsg}`, 'error');
+              isFlushingRef.current = false;
+              await loadBootstrapFromServer({ forceDiscardPending: true });
+              return false;
+            }
+
+            // Network / Server / DB transient error: retain in queue and schedule retry
+            setLastWriteError(errMsg);
+            setSyncStatus('offline');
+            if (!opts?.silent || !hadWriteFailureRef.current) {
+              notify(`写入数据库暂未成功（${errMsg}），已保留修改并自动重试，请勿关闭页面`, 'error');
+            }
+            hadWriteFailureRef.current = true;
+            isFlushingRef.current = false;
+            return false;
+          }
         }
+
+        const recovered = hadWriteFailureRef.current;
+        hadWriteFailureRef.current = false;
+        setLastWriteError(null);
         setLastSyncedAt(Date.now());
         setSyncStatus('synced');
-      })
-      .catch(() => {
-        setSyncStatus('offline');
-      });
-  }, []);
+        if (recovered) {
+          notify('数据库连接已恢复，待保存修改已全部成功入库！');
+        }
+        isFlushingRef.current = false;
+        return true;
+      } finally {
+        isFlushingRef.current = false;
+      }
+    },
+    [loadBootstrapFromServer, notify]
+  );
+
+  // Enqueue a database write transaction immediately
+  const dispatchDeltaPush = useCallback(
+    (payload: SyncPushPayload) => {
+      pendingQueueRef.current.push(payload);
+      setPendingWriteCount(pendingQueueRef.current.length);
+      setSyncStatus('syncing');
+      void flushWriteQueue();
+    },
+    [flushWriteQueue]
+  );
+
+  const retryPendingWrites = useCallback(async () => {
+    if (bootstrapError && !hasBootstrappedRef.current) {
+      await loadBootstrapFromServer();
+      return;
+    }
+    await flushWriteQueue({ silent: false });
+  }, [bootstrapError, flushWriteQueue, loadBootstrapFromServer]);
+
+  // Automatic 4-second retry & instant network-recovery flush whenever queue has uncommitted writes
+  useEffect(() => {
+    if (pendingWriteCount === 0) return undefined;
+    const timer = setInterval(() => {
+      if (pendingQueueRef.current.length > 0 && !isFlushingRef.current) {
+        void flushWriteQueue({ silent: true });
+      }
+    }, 4000);
+    const onOnline = () => {
+      if (pendingQueueRef.current.length > 0 && !isFlushingRef.current) {
+        void flushWriteQueue({ silent: true });
+      }
+    };
+    window.addEventListener('online', onOnline);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [pendingWriteCount, flushWriteQueue]);
 
   // Apply incoming Delta Pull from other devices (WeChat Mini Program / Mobile App / Other Browser)
   const applyIncomingDelta = useCallback((delta: SyncPullPayload) => {
@@ -574,6 +680,13 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, []);
 
   const triggerManualSync = useCallback(async () => {
+    // Always flush any pending DB writes first so pull never races ahead of uncommitted edits
+    if (pendingQueueRef.current.length > 0) {
+      const flushed = await flushWriteQueue({ silent: true });
+      if (!flushed) return;
+    }
+    if (isFlushingRef.current) return;
+
     try {
       setSyncStatus('syncing');
       const delta = await aijiApi.pullDelta(cursorRef.current);
@@ -586,17 +699,17 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     } catch {
       setSyncStatus('offline');
     }
-  }, [applyIncomingDelta]);
+  }, [applyIncomingDelta, flushWriteQueue]);
 
   // Background incremental sync polling every 25s & on window focus
   useEffect(() => {
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible' && cursorRef.current > 0) {
-        triggerManualSync();
+        void triggerManualSync();
       }
     }, 25000);
     const onFocus = () => {
-      if (cursorRef.current > 0) triggerManualSync();
+      if (cursorRef.current > 0) void triggerManualSync();
     };
     window.addEventListener('focus', onFocus);
     return () => {
@@ -609,9 +722,11 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const loginAccount = async (username: string, password: string) => {
     try {
       const res = await aijiApi.login(username, password);
+      purgeLegacyBrowserDataCache();
       setAuthToken(res.token);
-      await loadBootstrapFromServer();
-      notify(`欢迎回来，${res.user.nickname}！已连接独立云端账本`);
+      hasBootstrappedRef.current = false;
+      await loadBootstrapFromServer({ forceDiscardPending: true });
+      notify(`欢迎回来，${res.user.nickname}！已直连云端数据库`);
     } catch (err) {
       notify(err instanceof Error ? err.message : '登录失败', 'error');
       throw err;
@@ -640,9 +755,11 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }) => {
     try {
       const res = await aijiApi.register(input);
+      purgeLegacyBrowserDataCache();
       setAuthToken(res.token);
-      await loadBootstrapFromServer();
-      notify(`个人账号 @${res.user.username} 注册成功，已绑定安全邮箱并开启同步！`);
+      hasBootstrappedRef.current = false;
+      await loadBootstrapFromServer({ forceDiscardPending: true });
+      notify(`个人账号 @${res.user.username} 注册成功，数据已直连云端数据库！`);
     } catch (err) {
       notify(err instanceof Error ? err.message : '注册失败', 'error');
       throw err;
@@ -656,8 +773,10 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   ) => {
     try {
       const res = await aijiApi.resetPassword({ email, emailCode, newPassword });
+      purgeLegacyBrowserDataCache();
       setAuthToken(res.token);
-      await loadBootstrapFromServer();
+      hasBootstrappedRef.current = false;
+      await loadBootstrapFromServer({ forceDiscardPending: true });
       notify(`密码重置成功，已为你自动登录账号 @${res.user.username}`);
     } catch (err) {
       notify(err instanceof Error ? err.message : '重置密码失败', 'error');
@@ -687,9 +806,18 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const logoutAccount = () => {
+    if (
+      pendingQueueRef.current.length > 0 &&
+      !window.confirm('当前仍有修改尚未写入云端数据库，退出账号将丢弃这些未入库修改，确定继续退出吗？')
+    ) {
+      return;
+    }
+    purgeLegacyBrowserDataCache();
     setAuthToken(null);
-    loadBootstrapFromServer();
-    notify('已退出当前个人账号', 'info');
+    setBundle(createEmptyMemoryState());
+    hasBootstrappedRef.current = false;
+    void loadBootstrapFromServer({ forceDiscardPending: true });
+    notify('已退出当前个人账号，本地内存数据已清空', 'info');
   };
 
   const activeGoods = useMemo(
@@ -2051,21 +2179,20 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     const syncCode = `AIJI-${dateTag}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
 
-    // Persist Sync Code both locally and in the Go database for cross-device pull!
+    // Persist Sync Code directly in the Go database (no browser localStorage copy)
+    let syncCodeSaved = false;
     try {
-      localStorage.setItem(`aiji_sync_${syncCode}`, jsonStr);
-    } catch {
-      // ignore local slot overflow
-    }
-    aijiApi
-      .saveSyncCode({
+      await aijiApi.saveSyncCode({
         syncCode,
         name: fileName,
         bundleJson: jsonStr,
         itemCount: totalCount,
         sizeBytes: blob.size,
-      })
-      .catch(() => undefined);
+      });
+      syncCodeSaved = true;
+    } catch {
+      syncCodeSaved = false;
+    }
 
     const snap: BackupSnapshotRecord = {
       id: String(nowTs),
@@ -2083,7 +2210,11 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }));
     dispatchDeltaPush({ settings: nextSettings });
 
-    notify(`备份成功！已下载 ${fileName} 并生成云端同步码：${syncCode}`);
+    if (syncCodeSaved) {
+      notify(`备份成功！已下载 ${fileName} 并生成数据库云端同步码：${syncCode}`);
+    } else {
+      notify(`已下载离线备份文件 ${fileName}（云端同步码写入失败，请检查数据库连接）`, 'info');
+    }
     return syncCode;
   };
 
@@ -2096,19 +2227,28 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     ) {
       throw new Error('备份文件缺少有效的资产、财富账户或订阅数据结构');
     }
+    if (pendingQueueRef.current.length > 0) {
+      await flushWriteQueue({ silent: true });
+    }
     const next = normalizeBundle({
       ...parsed,
       settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}), lastBackupAt: Date.now() },
     });
-    setBundle(next);
+    setSyncStatus('syncing');
     try {
-      setSyncStatus('syncing');
       const saved = await aijiApi.replaceBundle(next);
+      pendingQueueRef.current = [];
+      setPendingWriteCount(0);
+      setLastWriteError(null);
+      setBundle(normalizeBundle(saved));
       cursorRef.current = saved.serverTime || Date.now();
       setLastSyncedAt(Date.now());
       setSyncStatus('synced');
-    } catch {
+    } catch (err) {
       setSyncStatus('offline');
+      throw new Error(
+        err instanceof Error ? `写入云端数据库失败：${err.message}` : '写入云端数据库失败'
+      );
     }
   };
 
@@ -2131,7 +2271,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
       const parsed = JSON.parse(jsonText);
       await applyRestoredPayload(parsed);
-      notify(`数据恢复已完成并同步至云端数据库（来源：${file.name}）`);
+      notify(`数据恢复已直接写入云端数据库（来源：${file.name}）`);
     } catch (err) {
       notify(`恢复失败：${err instanceof Error ? err.message : '文件格式不正确'}`, 'error');
       throw err;
@@ -2144,30 +2284,30 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       notify('请输入同步码或备份 JSON 口令', 'error');
       return;
     }
-    // 1. Try Server-backed Sync Code from Go DB first (works across devices!)
     if (clean.startsWith('AIJI-')) {
       try {
         const remoteBundle = await aijiApi.getSyncCodeBundle(clean);
         await applyRestoredPayload(remoteBundle);
-        notify(`已从云端数据库拉取同步码 ${clean} 完成覆盖恢复！`);
+        notify(`已从云端数据库拉取同步码 ${clean} 完成入库恢复！`);
         return;
-      } catch {
-        // fallback to local slot
+      } catch (err) {
+        notify(
+          err instanceof Error ? err.message : `未在数据库中找到同步码 ${clean}`,
+          'error'
+        );
+        return;
       }
-    }
-    const stored = localStorage.getItem(`aiji_sync_${clean}`);
-    if (stored) {
-      await applyRestoredPayload(JSON.parse(stored));
-      notify(`已通过本地同步码 ${clean} 完成覆盖恢复`);
-      return;
     }
     try {
       const decoded = clean.startsWith('{') ? clean : decodeURIComponent(escape(atob(clean)));
       const parsed = JSON.parse(decoded);
       await applyRestoredPayload(parsed);
-      notify('已从跨设备同步口令完成数据恢复');
-    } catch {
-      notify('未找到匹配的云端同步码或口令格式无效', 'error');
+      notify('已从跨设备同步口令完成数据库写入恢复');
+    } catch (err) {
+      notify(
+        err instanceof Error ? err.message : '未找到匹配的云端同步码或口令格式无效',
+        'error'
+      );
     }
   };
 
@@ -2175,15 +2315,20 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     try {
       setSyncStatus('syncing');
       const fresh = await aijiApi.resetDemo();
+      pendingQueueRef.current = [];
+      setPendingWriteCount(0);
+      setLastWriteError(null);
       setBundle(normalizeBundle(fresh));
       cursorRef.current = fresh.serverTime || Date.now();
       setLastSyncedAt(Date.now());
       setSyncStatus('synced');
-      notify('已在服务端重置为完整演示样本数据');
-    } catch {
-      localStorage.removeItem(STORAGE_KEY);
-      setBundle(createInitialLocalState());
-      notify('已恢复本地演示样本数据');
+      notify('已在云端数据库中重置为完整演示样本数据');
+    } catch (err) {
+      setSyncStatus('offline');
+      notify(
+        `重置失败，无法写入云端数据库：${err instanceof Error ? err.message : '网络异常'}`,
+        'error'
+      );
     }
   };
 
@@ -2212,17 +2357,24 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         },
       },
     };
-    setBundle(emptyBundle);
     try {
       setSyncStatus('syncing');
       const res = await aijiApi.replaceBundle(emptyBundle);
+      pendingQueueRef.current = [];
+      setPendingWriteCount(0);
+      setLastWriteError(null);
+      setBundle(normalizeBundle(res));
       cursorRef.current = res.serverTime || Date.now();
       setLastSyncedAt(Date.now());
       setSyncStatus('synced');
-    } catch {
+      notify('已在云端数据库中清空全部记录，可开始录入属于你的第一件物品', 'info');
+    } catch (err) {
       setSyncStatus('offline');
+      notify(
+        `清空失败，数据库未能执行操作：${err instanceof Error ? err.message : '网络异常'}`,
+        'error'
+      );
     }
-    notify('已清空全部记录，可开始录入属于你的第一件物品', 'info');
   };
 
   return (
@@ -2253,6 +2405,11 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         amountsHidden,
         toggleAmountsHidden,
         formatSummaryMoney,
+        isBootstrapping,
+        bootstrapError,
+        pendingWriteCount,
+        lastWriteError,
+        retryPendingWrites,
         syncStatus,
         lastSyncedAt,
         currentUser,
@@ -2267,7 +2424,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         changeUserPassword,
         logoutAccount,
         triggerManualSync,
-        reloadSession: loadBootstrapFromServer,
+        reloadSession: () => loadBootstrapFromServer(),
         notify,
         updateSettings,
         updateExchangeRate,

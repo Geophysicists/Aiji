@@ -65,6 +65,11 @@ const WorkbenchShell: React.FC = () => {
     reminders,
     settings,
     toasts,
+    isBootstrapping,
+    bootstrapError,
+    pendingWriteCount,
+    lastWriteError,
+    retryPendingWrites,
     syncStatus,
     currentUser,
     isAuthenticated,
@@ -113,7 +118,7 @@ const WorkbenchShell: React.FC = () => {
   // Global Cmd/Ctrl + K shortcut
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (inAdminRoute || requireLoginGate) return;
+      if (inAdminRoute || requireLoginGate || isBootstrapping || Boolean(bootstrapError)) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setShowQuickAdd((v) => !v);
@@ -121,7 +126,7 @@ const WorkbenchShell: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [inAdminRoute, requireLoginGate]);
+  }, [inAdminRoute, requireLoginGate, isBootstrapping, bootstrapError]);
 
   if (inAdminRoute) {
     return (
@@ -129,6 +134,83 @@ const WorkbenchShell: React.FC = () => {
         onBackToWorkbench={leaveAdminPage}
         onSessionChanged={reloadSession}
       />
+    );
+  }
+
+  if (isBootstrapping) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: 'var(--bg-canvas)',
+          padding: 24,
+        }}
+      >
+        <div
+          className="surface-card"
+          style={{
+            maxWidth: 400,
+            width: '100%',
+            padding: 28,
+            textAlign: 'center',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 12,
+          }}
+        >
+          <Database size={28} color="var(--accent-primary)" />
+          <div style={{ fontWeight: 700, fontSize: 16 }}>正在直连云端数据库...</div>
+          <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+            正在从服务端数据库实时读取最新账本数据，不使用浏览器缓存副本。
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (bootstrapError) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: 'var(--bg-canvas)',
+          padding: 24,
+        }}
+      >
+        <div
+          className="surface-card"
+          style={{
+            maxWidth: 440,
+            width: '100%',
+            padding: 28,
+            textAlign: 'center',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 14,
+          }}
+        >
+          <Database size={30} color="var(--color-fou)" />
+          <div style={{ fontWeight: 700, fontSize: 17 }}>暂时无法连接云端数据库</div>
+          <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.65 }}>
+            为防止浏览器离线编辑导致未同步数据丢失，系统已禁用浏览器本地缓存模式，待数据库连接恢复后再安全读写（错误详情：{bootstrapError}）。
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => reloadSession()}
+          >
+            重新连接云端数据库
+          </button>
+        </div>
+      </div>
     );
   }
 
@@ -560,7 +642,7 @@ const WorkbenchShell: React.FC = () => {
               type="button"
               className="btn btn-sm"
               onClick={() => setShowAccountModal(true)}
-              title="多端数据库增量同步与私人账号空间"
+              title="云端数据库直连状态与私人账号空间"
             >
               <span
                 style={{
@@ -569,20 +651,24 @@ const WorkbenchShell: React.FC = () => {
                   borderRadius: '50%',
                   flexShrink: 0,
                   background:
-                    syncStatus === 'offline'
+                    syncStatus === 'offline' || Boolean(lastWriteError)
                       ? 'var(--color-fou)'
-                      : syncStatus === 'syncing'
+                      : syncStatus === 'syncing' || pendingWriteCount > 0
                       ? 'var(--color-luck)'
                       : 'var(--color-gui)',
                 }}
               />
               <Cloud size={14} />
               <span>
-                {syncStatus === 'offline'
-                  ? '离线'
+                {pendingWriteCount > 0 && lastWriteError
+                  ? `待重试入库(${pendingWriteCount})`
+                  : pendingWriteCount > 0 || syncStatus === 'syncing'
+                  ? '写入库中...'
+                  : syncStatus === 'offline'
+                  ? '连接异常'
                   : isAuthenticated && currentUser
                   ? `@${currentUser.username}`
-                  : '云同步'}
+                  : '数据库已直连'}
               </span>
             </button>
             <button
@@ -620,6 +706,36 @@ const WorkbenchShell: React.FC = () => {
         </header>
 
         <main className="workbench-body">
+          {/* Uncommitted Database Write Guard Banner */}
+          {pendingWriteCount > 0 && lastWriteError && (
+            <div
+              className="backup-banner"
+              style={{
+                borderColor: 'var(--color-fou)',
+                background: 'rgba(220, 38, 38, 0.08)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13 }}>
+                <Database size={17} color="var(--color-fou)" style={{ flexShrink: 0 }} />
+                <span>
+                  <strong style={{ color: 'var(--color-fou)' }}>
+                    有 {pendingWriteCount} 项修改尚未写入云端数据库：
+                  </strong>
+                  系统不使用浏览器缓存兜底，已在当前页面内存中保留你的修改并每 4 秒自动重试（原因：{lastWriteError}）。在入库成功前请勿关闭或刷新本页！
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={() => retryPendingWrites()}
+                >
+                  立即重试写入数据库
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Backup Reminder Banner */}
           {needsBackupReminder && (
             <div className="backup-banner">
@@ -627,9 +743,7 @@ const WorkbenchShell: React.FC = () => {
                 <ShieldCheck size={17} color="var(--color-gui)" style={{ flexShrink: 0 }} />
                 <span>
                   <strong>定期离线备份提示：</strong>
-                  {syncStatus === 'offline'
-                    ? '当前处于浏览器本地缓存模式，建议导出 .aiji 备份文件妥善留存。'
-                    : '数据已实时同步至云端，仍建议定期导出一份离线 .aiji 快照存档。'}
+                  数据已全部直连存储于服务端数据库中，仍建议定期导出一份离线 .aiji 快照本地留存。
                 </span>
               </div>
               <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
