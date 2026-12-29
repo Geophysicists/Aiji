@@ -35,6 +35,7 @@ import {
 } from './GoodsEditorAndModals';
 import { GoodsWallView } from './GoodsWallView';
 import { ShareCardStudioModal, ShareStudioInput } from './ShareCardStudioModal';
+import { PrivacyEyeButton } from './PrivacyEyeButton';
 
 interface Props {
   onOpenOcrModal: () => void;
@@ -58,6 +59,7 @@ export const GoodsWorkbench: React.FC<Props> = ({ onOpenOcrModal, initialWallMod
     goodsCategories,
     settings,
     exchangeRates,
+    formatSummaryMoney,
     updateSettings,
     deleteGoods,
     toggleGoodsFavorite,
@@ -260,13 +262,16 @@ export const GoodsWorkbench: React.FC<Props> = ({ onOpenOcrModal, initialWallMod
       <div className="summary-strip">
         <div className="stat-card">
           <div className="stat-label">
-            <span>账面净资产汇总 ({settings.baseCurrency})</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              账面净资产汇总 ({settings.baseCurrency})
+              <PrivacyEyeButton />
+            </span>
             <span className="badge badge-xu">
               {settings.calculateWithDepreciation ? '含折旧抵扣' : '原值口径'}
             </span>
           </div>
           <div className="stat-value tabular">
-            {formatMoney(portfolioSummary.totalNetBase, settings.baseCurrency)}
+            {formatSummaryMoney(portfolioSummary.totalNetBase, settings.baseCurrency)}
           </div>
           <div className="stat-sub">
             {settings.includeRetiredInTotal ? '已包含退役资产' : '仅统计在役资产'}
@@ -276,9 +281,10 @@ export const GoodsWorkbench: React.FC<Props> = ({ onOpenOcrModal, initialWallMod
         <div className="stat-card">
           <div className="stat-label">
             <span>日均持有总成本</span>
+            <PrivacyEyeButton />
           </div>
           <div className="stat-value tabular">
-            {formatMoney(portfolioSummary.totalDailyBase, settings.baseCurrency)}{' '}
+            {formatSummaryMoney(portfolioSummary.totalDailyBase, settings.baseCurrency)}{' '}
             <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-muted)' }}>/ 天</span>
           </div>
           <div className="stat-sub">不是每天新扣钱，而是已花成本的时间分摊</div>

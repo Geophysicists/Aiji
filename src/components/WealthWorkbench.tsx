@@ -42,6 +42,7 @@ import {
 } from '../utils/calculators';
 import { resolveIconUrl } from '../data/iconCatalog';
 import { ImagePickerAndEditorModal } from './ImagePickerAndEditorModal';
+import { PrivacyEyeButton } from './PrivacyEyeButton';
 
 type WealthTab = 'all' | 'investment' | 'credit' | 'loan' | 'repayments';
 
@@ -73,6 +74,8 @@ export const WealthWorkbench: React.FC<Props> = ({
     exchangeRates,
     activeGoods,
     activeWealthAccounts,
+    amountsHidden,
+    formatSummaryMoney,
     wealthRepayments,
     reminders,
     saveWealthAccount,
@@ -162,15 +165,21 @@ export const WealthWorkbench: React.FC<Props> = ({
     return <span className="badge badge-repay">🏦 贷款与分期</span>;
   };
 
+  const fmtCompactSummary = (val: number, cur: CurrencyCode = base) =>
+    amountsHidden ? formatSummaryMoney(val, cur) : formatCompactMoney(val, cur);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       {/* Top Personal Balance Sheet Summary Strip */}
       <div className="summary-strip" style={{ marginBottom: 0 }}>
         <div className="stat-card">
           <div className="stat-label">
-            <span>个人真实总净值 ({base})</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              个人真实总净值 ({base})
+              <PrivacyEyeButton />
+            </span>
             <span className="badge badge-neutral">
-              负债率 {summary.debtToAssetRatioPct.toFixed(1)}%
+              负债率 {amountsHidden ? '**%' : `${summary.debtToAssetRatioPct.toFixed(1)}%`}
             </span>
           </div>
           <div
@@ -182,17 +191,20 @@ export const WealthWorkbench: React.FC<Props> = ({
                   : 'var(--color-fou)',
             }}
           >
-            {formatCompactMoney(summary.totalPersonalNetWorthBase, base)}
+            {fmtCompactSummary(summary.totalPersonalNetWorthBase, base)}
           </div>
           <div className="stat-sub tabular">
-            纯金融净值 {formatCompactMoney(summary.financialNetWorthBase, base)} · 在役器物净值{' '}
-            {formatCompactMoney(summary.physicalGoodsNetBase, base)}
+            纯金融净值 {fmtCompactSummary(summary.financialNetWorthBase, base)} · 在役器物净值{' '}
+            {fmtCompactSummary(summary.physicalGoodsNetBase, base)}
           </div>
         </div>
 
         <div className="stat-card">
           <div className="stat-label">
-            <span>理财与资金总市值 ({summary.investmentCount})</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              理财与资金总市值 ({summary.investmentCount})
+              <PrivacyEyeButton />
+            </span>
             <span
               className="tabular"
               style={{
@@ -201,39 +213,44 @@ export const WealthWorkbench: React.FC<Props> = ({
                   summary.investmentPnlBase >= 0 ? 'var(--color-gui)' : 'var(--color-fou)',
               }}
             >
-              {summary.investmentPnlBase >= 0 ? '+' : ''}
-              {summary.investmentRoiPct.toFixed(2)}%
+              {amountsHidden
+                ? '**%'
+                : `${summary.investmentPnlBase >= 0 ? '+' : ''}${summary.investmentRoiPct.toFixed(2)}%`}
             </span>
           </div>
           <div className="stat-value tabular" style={{ color: 'var(--color-gui)' }}>
-            {formatCompactMoney(summary.investmentCurrentBase, base)}
+            {fmtCompactSummary(summary.investmentCurrentBase, base)}
           </div>
           <div className="stat-sub tabular">
-            投入本金 {formatCompactMoney(summary.investmentPrincipalBase, base)} · 浮动盈亏{' '}
+            投入本金 {fmtCompactSummary(summary.investmentPrincipalBase, base)} · 浮动盈亏{' '}
             <strong
               style={{
                 color:
                   summary.investmentPnlBase >= 0 ? 'var(--color-gui)' : 'var(--color-fou)',
               }}
             >
-              {summary.investmentPnlBase >= 0 ? '+' : ''}
-              {formatMoney(summary.investmentPnlBase, base)}
+              {amountsHidden
+                ? formatSummaryMoney(summary.investmentPnlBase, base)
+                : `${summary.investmentPnlBase >= 0 ? '+' : ''}${formatMoney(summary.investmentPnlBase, base)}`}
             </strong>
           </div>
         </div>
 
         <div className="stat-card">
           <div className="stat-label">
-            <span>待还总负债 ({summary.creditCount + summary.loanCount})</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              待还总负债 ({summary.creditCount + summary.loanCount})
+              <PrivacyEyeButton />
+            </span>
             <span className="badge badge-repay">🔒 还款自动同步账本</span>
           </div>
           <div className="stat-value tabular" style={{ color: 'var(--color-repay)' }}>
-            {formatCompactMoney(summary.totalDebtBase, base)}
+            {fmtCompactSummary(summary.totalDebtBase, base)}
           </div>
           <div className="stat-sub tabular">
-            信用待还 {formatMoney(summary.creditDebtBase, base)} · 贷款本金{' '}
-            {formatCompactMoney(summary.loanDebtBase, base)} · 本期预计应还{' '}
-            {formatMoney(summary.estimatedMonthlyDebtServiceBase, base)}
+            信用待还 {formatSummaryMoney(summary.creditDebtBase, base)} · 贷款本金{' '}
+            {fmtCompactSummary(summary.loanDebtBase, base)} · 本期预计应还{' '}
+            {formatSummaryMoney(summary.estimatedMonthlyDebtServiceBase, base)}
           </div>
         </div>
       </div>

@@ -19,6 +19,7 @@ import {
   Plus,
   ScanLine,
   Settings,
+  Shield,
   ShieldCheck,
   Snowflake,
   Sparkles,
@@ -38,6 +39,7 @@ import { QuickActionType, QuickAddCommandModal } from './components/QuickAddComm
 import { OcrImportModal } from './components/OcrImportModal';
 import { GoodsEditorModal } from './components/GoodsEditorAndModals';
 import { AccountSyncModal } from './components/AccountSyncModal';
+import { AdminConsolePage } from './components/AdminConsolePage';
 
 type PrimarySection =
   | 'goods'
@@ -48,6 +50,10 @@ type PrimarySection =
   | 'lifeflow'
   | 'reports'
   | 'settings';
+
+function isAdminPath(pathname: string): boolean {
+  return pathname === '/admin' || pathname.startsWith('/admin/');
+}
 
 const WorkbenchShell: React.FC = () => {
   const {
@@ -62,9 +68,34 @@ const WorkbenchShell: React.FC = () => {
     syncStatus,
     currentUser,
     isAuthenticated,
+    requireLoginGate,
+    reloadSession,
     updateSettings,
     createBackupDownload,
   } = useWorkbench();
+
+  const [inAdminRoute, setInAdminRoute] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? isAdminPath(window.location.pathname) : false
+  );
+
+  useEffect(() => {
+    const onPop = () => {
+      setInAdminRoute(isAdminPath(window.location.pathname));
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  const openAdminPage = () => {
+    window.history.pushState({}, '', '/admin');
+    setInAdminRoute(true);
+  };
+
+  const leaveAdminPage = () => {
+    window.history.pushState({}, '', '/');
+    setInAdminRoute(false);
+    reloadSession();
+  };
 
   const [section, setSection] = useState<PrimarySection>('goods');
   const [lifeTab, setLifeTab] = useState<LifeFlowSubTab>('overview');
@@ -82,6 +113,7 @@ const WorkbenchShell: React.FC = () => {
   // Global Cmd/Ctrl + K shortcut
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (inAdminRoute || requireLoginGate) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setShowQuickAdd((v) => !v);
@@ -89,7 +121,31 @@ const WorkbenchShell: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [inAdminRoute, requireLoginGate]);
+
+  if (inAdminRoute) {
+    return (
+      <AdminConsolePage
+        onBackToWorkbench={leaveAdminPage}
+        onSessionChanged={reloadSession}
+      />
+    );
+  }
+
+  if (requireLoginGate && !isAuthenticated) {
+    return (
+      <>
+        <AccountSyncModal standalone onOpenAdmin={openAdminPage} />
+        <div className="toast-container">
+          {toasts.map((t) => (
+            <div key={t.id} className={`toast-pill ${t.type}`}>
+              {t.text}
+            </div>
+          ))}
+        </div>
+      </>
+    );
+  }
 
   const navigateTo = (
     nextSection: PrimarySection,
@@ -440,6 +496,22 @@ const WorkbenchShell: React.FC = () => {
               <BookOpen size={16} /> 官方使用手册
             </span>
           </button>
+
+          {isAuthenticated && currentUser?.role === 'super_admin' && (
+            <button
+              id="nav-super-admin"
+              type="button"
+              className="nav-item-btn"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                openAdminPage();
+              }}
+            >
+              <span className="nav-item-left" style={{ color: 'var(--accent-primary)', fontWeight: 600 }}>
+                <Shield size={16} /> 后台管理系统
+              </span>
+            </button>
+          )}
         </nav>
 
         <div className="sidebar-footer">
@@ -696,7 +768,10 @@ const WorkbenchShell: React.FC = () => {
       )}
 
       {showAccountModal && (
-        <AccountSyncModal onClose={() => setShowAccountModal(false)} />
+        <AccountSyncModal
+          onClose={() => setShowAccountModal(false)}
+          onOpenAdmin={openAdminPage}
+        />
       )}
 
       {/* Toast Notifications */}

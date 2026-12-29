@@ -20,31 +20,35 @@ import (
 
 	"github.com/Geophysicists/Aiji/internal/auth"
 	"github.com/Geophysicists/Aiji/internal/db"
+	"github.com/Geophysicists/Aiji/internal/mail"
 	"github.com/Geophysicists/Aiji/internal/models"
 )
 
 type Config struct {
-	DataDir     string
-	RequireAuth bool
-	WxAppID     string
-	WxSecret    string
-	StaticFS    fs.FS // sub-FS rooted at dist/
+	DataDir         string
+	RequireAuth     bool
+	WxAppID         string
+	WxSecret        string
+	AdminSetupToken string
+	StaticFS        fs.FS // sub-FS rooted at dist/
 }
 
 type Server struct {
-	store   *db.Store
-	authMgr *auth.Manager
-	cfg     Config
-	mux     *http.ServeMux
+	store     *db.Store
+	authMgr   *auth.Manager
+	cfg       Config
+	mux       *http.ServeMux
+	startedAt time.Time
 }
 
 func NewServer(store *db.Store, authMgr *auth.Manager, cfg Config) *Server {
 	_ = os.MkdirAll(filepath.Join(cfg.DataDir, "uploads"), 0o755)
 	s := &Server{
-		store:   store,
-		authMgr: authMgr,
-		cfg:     cfg,
-		mux:     http.NewServeMux(),
+		store:     store,
+		authMgr:   authMgr,
+		cfg:       cfg,
+		mux:       http.NewServeMux(),
+		startedAt: time.Now(),
 	}
 	s.routes()
 	return s
@@ -65,11 +69,30 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/health", s.handleHealth)
 
-	// Auth (Web / App / WeChat Mini Program)
+	// Auth, Email OTP & Password Recovery
+	s.mux.HandleFunc("GET /api/v1/auth/config", s.handleAuthConfig)
+	s.mux.HandleFunc("POST /api/v1/auth/send-code", s.handleSendEmailCode)
 	s.mux.HandleFunc("POST /api/v1/auth/register", s.handleRegister)
 	s.mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
+	s.mux.HandleFunc("POST /api/v1/auth/reset-password", s.handleResetPassword)
+	s.mux.HandleFunc("POST /api/v1/auth/bind-email", s.handleBindEmail)
+	s.mux.HandleFunc("POST /api/v1/auth/change-password", s.handleChangePassword)
 	s.mux.HandleFunc("POST /api/v1/auth/wechat", s.handleWeChatLogin)
 	s.mux.HandleFunc("GET /api/v1/auth/me", s.handleMe)
+
+	// Super Admin Console API (/admin)
+	s.mux.HandleFunc("GET /api/v1/admin/status", s.handleAdminStatus)
+	s.mux.HandleFunc("POST /api/v1/admin/bootstrap", s.handleAdminBootstrap)
+	s.mux.HandleFunc("GET /api/v1/admin/overview", s.requireSuperAdmin(s.handleAdminOverview))
+	s.mux.HandleFunc("GET /api/v1/admin/users", s.requireSuperAdmin(s.handleAdminListUsers))
+	s.mux.HandleFunc("POST /api/v1/admin/users", s.requireSuperAdmin(s.handleAdminCreateUser))
+	s.mux.HandleFunc("PATCH /api/v1/admin/users/{id}", s.requireSuperAdmin(s.handleAdminUpdateUser))
+	s.mux.HandleFunc("DELETE /api/v1/admin/users/{id}", s.requireSuperAdmin(s.handleAdminDeleteUser))
+	s.mux.HandleFunc("GET /api/v1/admin/config", s.requireSuperAdmin(s.handleAdminGetConfig))
+	s.mux.HandleFunc("PUT /api/v1/admin/config", s.requireSuperAdmin(s.handleAdminUpdateConfig))
+	s.mux.HandleFunc("POST /api/v1/admin/smtp/test", s.requireSuperAdmin(s.handleAdminTestSMTP))
+	s.mux.HandleFunc("POST /api/v1/admin/media/cleanup", s.requireSuperAdmin(s.handleAdminCleanupMedia))
+	s.mux.HandleFunc("POST /api/v1/admin/public-workspace/reset", s.requireSuperAdmin(s.handleAdminResetPublicWorkspace))
 
 	// Full Bootstrap & Atomic Bundle Replace
 	s.mux.HandleFunc("GET /api/v1/bootstrap", s.handleBootstrap)
@@ -91,7 +114,7 @@ func (s *Server) routes() {
 	// Server-side Unified Due Reminders
 	s.mux.HandleFunc("GET /api/v1/reminders/due", s.handleDueReminders)
 
-	// Embedded Frontend SPA fallback
+	// Embedded Frontend SPA fallback (including /admin)
 	s.mux.HandleFunc("/", s.handleSPA)
 }
 
@@ -108,20 +131,52 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 	})
 }
 
+func (s *Server) currentSMTPConfig(sysCfg models.SystemConfig) mail.SMTPConfig {
+	return mail.SMTPConfig{
+		Host:    sysCfg.SmtpHost,
+		Port:    sysCfg.SmtpPort,
+		User:    sysCfg.SmtpUser,
+		Pass:    sysCfg.SmtpPass,
+		From:    sysCfg.SmtpFrom,
+		SSLMode: sysCfg.SmtpSSLMode,
+	}
+}
+
+func (s *Server) resolveAuthenticatedUser(r *http.Request) (*models.UserAccount, error) {
+	hdr := strings.TrimSpace(r.Header.Get("Authorization"))
+	if !strings.HasPrefix(strings.ToLower(hdr), "bearer ") {
+		return nil, errors.New("未登录或缺少身份凭证")
+	}
+	tok := strings.TrimSpace(hdr[7:])
+	if tok == "" {
+		return nil, errors.New("未登录或身份凭证为空")
+	}
+	claims, err := s.authMgr.VerifyToken(tok)
+	if err != nil {
+		return nil, errors.New("登录状态已过期，请重新登录")
+	}
+	user, err := s.store.GetUserByID(r.Context(), claims.UserID)
+	if err != nil || user.ID == "default" {
+		return nil, errors.New("账号不存在或已注销")
+	}
+	if user.Status == "disabled" {
+		return nil, errors.New("该账号已被管理员禁用")
+	}
+	return user, nil
+}
+
 func (s *Server) resolveUser(r *http.Request) (userID string, isAuthenticated bool, err error) {
 	hdr := strings.TrimSpace(r.Header.Get("Authorization"))
-	if strings.HasPrefix(strings.ToLower(hdr), "bearer ") {
-		tok := strings.TrimSpace(hdr[7:])
-		if tok != "" {
-			claims, err := s.authMgr.VerifyToken(tok)
-			if err != nil {
-				return "", false, err
-			}
-			return claims.UserID, true, nil
+	if strings.HasPrefix(strings.ToLower(hdr), "bearer ") && strings.TrimSpace(hdr[7:]) != "" {
+		u, authErr := s.resolveAuthenticatedUser(r)
+		if authErr != nil {
+			return "", false, authErr
 		}
+		return u.ID, true, nil
 	}
-	if s.cfg.RequireAuth {
-		return "", false, errors.New("authentication required")
+	sysCfg, _ := s.store.GetSystemConfigRaw(r.Context(), s.cfg.WxAppID, s.cfg.WxSecret)
+	if s.cfg.RequireAuth || !sysCfg.AllowPublicWorkspace {
+		return "", false, errors.New("站点已开启私有访问保护，请先登录个人账号")
 	}
 	return "default", false, nil
 }
@@ -132,16 +187,122 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":     "ok",
 		"app":        "Ai 记 (Aiji)",
-		"version":    "2.2.1",
+		"version":    "2.3.0",
 		"serverTime": time.Now().UnixMilli(),
 	})
 }
 
-func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleAuthConfig(w http.ResponseWriter, r *http.Request) {
+	sysCfg, _ := s.store.GetSystemConfigRaw(r.Context(), s.cfg.WxAppID, s.cfg.WxSecret)
+	smtpCfg := s.currentSMTPConfig(sysCfg)
+	writeJSON(w, http.StatusOK, models.PublicAuthConfig{
+		SiteTitle:                sysCfg.SiteTitle,
+		AllowRegistration:        sysCfg.AllowRegistration,
+		AllowPublicWorkspace:     !s.cfg.RequireAuth && sysCfg.AllowPublicWorkspace,
+		RequireEmailVerification: sysCfg.RequireEmailVerification,
+		SmtpConfigured:           smtpCfg.IsConfigured(),
+	})
+}
+
+func (s *Server) handleSendEmailCode(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Username string `json:"username"`
-		Password string `json:"password"`
-		Nickname string `json:"nickname"`
+		Email   string `json:"email"`
+		Purpose string `json:"purpose"` // "register" | "reset_password" | "bind_email"
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	emailNorm, err := mail.ValidateEmail(body.Email)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	purpose := strings.TrimSpace(body.Purpose)
+	if purpose != "register" && purpose != "reset_password" && purpose != "bind_email" {
+		writeError(w, http.StatusBadRequest, "不支持的验证码用途")
+		return
+	}
+
+	sysCfg, _ := s.store.GetSystemConfigRaw(r.Context(), s.cfg.WxAppID, s.cfg.WxSecret)
+	smtpCfg := s.currentSMTPConfig(sysCfg)
+	if !smtpCfg.IsConfigured() {
+		writeError(w, http.StatusServiceUnavailable, "站点尚未配置发信邮箱服务 (SMTP)，请管理员先在管理后台配置")
+		return
+	}
+
+	switch purpose {
+	case "register":
+		if !sysCfg.AllowRegistration {
+			writeError(w, http.StatusForbidden, "站点当前已关闭公开注册")
+			return
+		}
+		taken, err := s.store.IsEmailTaken(r.Context(), emailNorm, "")
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "查询邮箱状态失败")
+			return
+		}
+		if taken {
+			writeError(w, http.StatusConflict, "该邮箱已被注册，请直接登录或找回密码")
+			return
+		}
+	case "reset_password":
+		u, err := s.store.GetUserByEmail(r.Context(), emailNorm)
+		if err != nil || u == nil {
+			writeError(w, http.StatusNotFound, "未找到绑定该邮箱的账号")
+			return
+		}
+		if u.Status == "disabled" {
+			writeError(w, http.StatusForbidden, "该账号已被管理员禁用")
+			return
+		}
+	case "bind_email":
+		authedUser, authErr := s.resolveAuthenticatedUser(r)
+		if authErr != nil {
+			writeError(w, http.StatusUnauthorized, authErr.Error())
+			return
+		}
+		taken, err := s.store.IsEmailTaken(r.Context(), emailNorm, authedUser.ID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "查询邮箱状态失败")
+			return
+		}
+		if taken {
+			writeError(w, http.StatusConflict, "该邮箱已被其他账号绑定")
+			return
+		}
+	}
+
+	code, err := s.store.CreateEmailVerificationCode(r.Context(), emailNorm, purpose)
+	if err != nil {
+		writeError(w, http.StatusTooManyRequests, err.Error())
+		return
+	}
+
+	if err := mail.SendVerificationCode(smtpCfg, sysCfg.SiteTitle, emailNorm, code, purpose); err != nil {
+		writeError(w, http.StatusBadGateway, "发送验证码邮件失败: "+err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"message": "验证码已发送至邮箱，10 分钟内有效",
+	})
+}
+
+func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
+	sysCfg, _ := s.store.GetSystemConfigRaw(r.Context(), s.cfg.WxAppID, s.cfg.WxSecret)
+	if !sysCfg.AllowRegistration {
+		writeError(w, http.StatusForbidden, "站点当前已关闭新用户公开注册")
+		return
+	}
+
+	var body struct {
+		Username  string `json:"username"`
+		Email     string `json:"email"`
+		EmailCode string `json:"emailCode"`
+		Password  string `json:"password"`
+		Nickname  string `json:"nickname"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "请求格式错误")
@@ -156,14 +317,39 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "密码长度至少需要 6 位")
 		return
 	}
+
+	emailNorm, err := mail.ValidateEmail(body.Email)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	taken, err := s.store.IsEmailTaken(r.Context(), emailNorm, "")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "校验邮箱失败")
+		return
+	}
+	if taken {
+		writeError(w, http.StatusConflict, "该邮箱已被注册，请直接登录或使用邮箱找回密码")
+		return
+	}
+
+	emailVerified := false
+	if sysCfg.RequireEmailVerification {
+		if err := s.store.VerifyAndConsumeEmailCode(r.Context(), emailNorm, "register", body.EmailCode); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		emailVerified = true
+	}
+
 	hash, err := auth.HashPassword(body.Password)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "密码加密失败")
 		return
 	}
-	user, err := s.store.CreateUser(r.Context(), uname, hash, strings.TrimSpace(body.Nickname))
+	user, err := s.store.CreateUser(r.Context(), uname, hash, strings.TrimSpace(body.Nickname), emailNorm, emailVerified, "user")
 	if err != nil {
-		writeError(w, http.StatusConflict, "该用户名已被注册，请换一个或直接登录")
+		writeError(w, http.StatusConflict, "该用户名或邮箱已被注册，请换一个或直接登录")
 		return
 	}
 	tok, err := s.authMgr.SignToken(user.ID, user.Username, 30*24*time.Hour)
@@ -189,7 +375,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	uname := strings.TrimSpace(body.Username)
 	user, hash, err := s.store.GetUserForLogin(r.Context(), uname)
 	if err != nil || hash == "" || !auth.CheckPassword(hash, body.Password) {
-		writeError(w, http.StatusUnauthorized, "用户名或密码错误")
+		writeError(w, http.StatusUnauthorized, "用户名/邮箱或密码错误")
+		return
+	}
+	if user.Status == "disabled" {
+		writeError(w, http.StatusForbidden, "该账号已被管理员禁用，请联系站点管理员")
 		return
 	}
 	tok, err := s.authMgr.SignToken(user.ID, user.Username, 30*24*time.Hour)
@@ -203,6 +393,138 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Email       string `json:"email"`
+		EmailCode   string `json:"emailCode"`
+		NewPassword string `json:"newPassword"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	emailNorm, err := mail.ValidateEmail(body.Email)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if len(body.NewPassword) < 6 {
+		writeError(w, http.StatusBadRequest, "新密码长度至少需要 6 位")
+		return
+	}
+	user, err := s.store.GetUserByEmail(r.Context(), emailNorm)
+	if err != nil || user == nil {
+		writeError(w, http.StatusNotFound, "未找到绑定该邮箱的账号")
+		return
+	}
+	if user.Status == "disabled" {
+		writeError(w, http.StatusForbidden, "该账号已被管理员禁用")
+		return
+	}
+	if err := s.store.VerifyAndConsumeEmailCode(r.Context(), emailNorm, "reset_password", body.EmailCode); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	hash, err := auth.HashPassword(body.NewPassword)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "密码加密失败")
+		return
+	}
+	if err := s.store.UpdateUserPassword(r.Context(), user.ID, hash); err != nil {
+		writeError(w, http.StatusInternalServerError, "更新密码失败")
+		return
+	}
+	if !user.EmailVerified {
+		_ = s.store.BindUserEmail(r.Context(), user.ID, emailNorm, true)
+		user.EmailVerified = true
+	}
+	tok, err := s.authMgr.SignToken(user.ID, user.Username, 30*24*time.Hour)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "签发令牌失败")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":    true,
+		"token": tok,
+		"user":  user,
+	})
+}
+
+func (s *Server) handleBindEmail(w http.ResponseWriter, r *http.Request) {
+	user, authErr := s.resolveAuthenticatedUser(r)
+	if authErr != nil {
+		writeError(w, http.StatusUnauthorized, authErr.Error())
+		return
+	}
+	var body struct {
+		Email     string `json:"email"`
+		EmailCode string `json:"emailCode"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	emailNorm, err := mail.ValidateEmail(body.Email)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	sysCfg, _ := s.store.GetSystemConfigRaw(r.Context(), s.cfg.WxAppID, s.cfg.WxSecret)
+	smtpCfg := s.currentSMTPConfig(sysCfg)
+	verified := false
+	if smtpCfg.IsConfigured() {
+		if err := s.store.VerifyAndConsumeEmailCode(r.Context(), emailNorm, "bind_email", body.EmailCode); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		verified = true
+	}
+	if err := s.store.BindUserEmail(r.Context(), user.ID, emailNorm, verified); err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	fresh, _ := s.store.GetUserByID(r.Context(), user.ID)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":   true,
+		"user": fresh,
+	})
+}
+
+func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
+	authedUser, authErr := s.resolveAuthenticatedUser(r)
+	if authErr != nil {
+		writeError(w, http.StatusUnauthorized, authErr.Error())
+		return
+	}
+	var body struct {
+		OldPassword string `json:"oldPassword"`
+		NewPassword string `json:"newPassword"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	if len(body.NewPassword) < 6 {
+		writeError(w, http.StatusBadRequest, "新密码长度至少需要 6 位")
+		return
+	}
+	_, hash, err := s.store.GetUserForLogin(r.Context(), authedUser.Username)
+	if err != nil || (hash != "" && !auth.CheckPassword(hash, body.OldPassword)) {
+		writeError(w, http.StatusUnauthorized, "当前原密码不正确")
+		return
+	}
+	newHash, err := auth.HashPassword(body.NewPassword)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "密码加密失败")
+		return
+	}
+	if err := s.store.UpdateUserPassword(r.Context(), authedUser.ID, newHash); err != nil {
+		writeError(w, http.StatusInternalServerError, "修改密码失败")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
 func (s *Server) handleWeChatLogin(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Code     string `json:"code"`
@@ -213,12 +535,13 @@ func (s *Server) handleWeChatLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	sysCfg, _ := s.store.GetSystemConfigRaw(r.Context(), s.cfg.WxAppID, s.cfg.WxSecret)
 	var openID string
-	if s.cfg.WxAppID != "" && s.cfg.WxSecret != "" {
+	if sysCfg.WxAppID != "" && sysCfg.WxSecret != "" {
 		wxURL := fmt.Sprintf(
 			"https://api.weixin.qq.com/sns/jscode2session?appid=%s&secret=%s&js_code=%s&grant_type=authorization_code",
-			url.QueryEscape(s.cfg.WxAppID),
-			url.QueryEscape(s.cfg.WxSecret),
+			url.QueryEscape(sysCfg.WxAppID),
+			url.QueryEscape(sysCfg.WxSecret),
 			url.QueryEscape(body.Code),
 		)
 		resp, err := http.Get(wxURL)
@@ -238,13 +561,17 @@ func (s *Server) handleWeChatLogin(w http.ResponseWriter, r *http.Request) {
 		}
 		openID = wxRes.OpenID
 	} else {
-		writeError(w, http.StatusServiceUnavailable, "服务端尚未配置 WX_APPID 与 WX_SECRET 环境变量")
+		writeError(w, http.StatusServiceUnavailable, "站点尚未配置微信小程序 AppID 与 Secret")
 		return
 	}
 
 	user, err := s.store.GetOrCreateWeChatUser(r.Context(), openID, body.Nickname)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "创建微信关联用户失败")
+		return
+	}
+	if user.Status == "disabled" {
+		writeError(w, http.StatusForbidden, "该账号已被管理员禁用")
 		return
 	}
 	tok, _ := s.authMgr.SignToken(user.ID, user.Username, 30*24*time.Hour)
@@ -255,18 +582,36 @@ func (s *Server) handleWeChatLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
-	uid, authed, err := s.resolveUser(r)
-	if err != nil {
-		writeError(w, http.StatusUnauthorized, err.Error())
+	hdr := strings.TrimSpace(r.Header.Get("Authorization"))
+	if strings.HasPrefix(strings.ToLower(hdr), "bearer ") && strings.TrimSpace(hdr[7:]) != "" {
+		u, err := s.resolveAuthenticatedUser(r)
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"authenticated": true,
+			"user":          u,
+		})
 		return
 	}
-	user, err := s.store.GetUserByID(r.Context(), uid)
+	sysCfg, _ := s.store.GetSystemConfigRaw(r.Context(), s.cfg.WxAppID, s.cfg.WxSecret)
+	if s.cfg.RequireAuth || !sysCfg.AllowPublicWorkspace {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"authenticated":   false,
+			"requireLogin":    true,
+			"allowRegister":   sysCfg.AllowRegistration,
+			"emailVerify":     sysCfg.RequireEmailVerification,
+		})
+		return
+	}
+	user, err := s.store.GetUserByID(r.Context(), "default")
 	if err != nil {
-		writeError(w, http.StatusNotFound, "用户不存在")
+		writeError(w, http.StatusNotFound, "默认空间不存在")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"authenticated": authed,
+		"authenticated": false,
 		"user":          user,
 	})
 }

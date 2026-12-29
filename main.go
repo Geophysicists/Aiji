@@ -51,6 +51,28 @@ func main() {
 		log.Fatalf("[aiji] failed to initialize default workspace: %v", err)
 	}
 
+	// Optional Super Admin bootstrap via environment variables or one-time Setup Token
+	adminCount, _ := store.CountSuperAdmins(context.Background())
+	if adminCount == 0 {
+		envAdminUser := strings.TrimSpace(os.Getenv("ADMIN_USERNAME"))
+		envAdminPass := os.Getenv("ADMIN_PASSWORD")
+		envAdminEmail := strings.TrimSpace(os.Getenv("ADMIN_EMAIL"))
+		if envAdminUser != "" && len(envAdminPass) >= 8 {
+			if hash, err := auth.HashPassword(envAdminPass); err == nil {
+				if _, bErr := store.BootstrapSuperAdmin(context.Background(), envAdminUser, hash, "超级管理员", envAdminEmail); bErr == nil {
+					auth.ClearAdminSetupToken(dataDir)
+					log.Printf("[aiji] bootstrapped initial super_admin '%s' from environment", envAdminUser)
+					adminCount = 1
+				}
+			}
+		}
+	}
+	if adminCount == 0 {
+		if tok, err := auth.EnsureAdminSetupToken(dataDir, os.Getenv("ADMIN_SETUP_TOKEN")); err == nil {
+			log.Printf("[aiji] no super_admin initialized yet. Visit /admin and use one-time Setup Token stored at %s (or see token: %s)", auth.AdminSetupTokenPath(dataDir), tok)
+		}
+	}
+
 	authMgr, err := auth.NewManager(dataDir, os.Getenv("JWT_SECRET"))
 	if err != nil {
 		log.Fatalf("[aiji] failed to initialize JWT manager: %v", err)
@@ -62,11 +84,12 @@ func main() {
 	}
 
 	srv := api.NewServer(store, authMgr, api.Config{
-		DataDir:     dataDir,
-		RequireAuth: strings.EqualFold(os.Getenv("REQUIRE_AUTH"), "true"),
-		WxAppID:     os.Getenv("WX_APPID"),
-		WxSecret:    os.Getenv("WX_SECRET"),
-		StaticFS:    staticSub,
+		DataDir:         dataDir,
+		RequireAuth:     strings.EqualFold(os.Getenv("REQUIRE_AUTH"), "true"),
+		WxAppID:         os.Getenv("WX_APPID"),
+		WxSecret:        os.Getenv("WX_SECRET"),
+		AdminSetupToken: os.Getenv("ADMIN_SETUP_TOKEN"),
+		StaticFS:        staticSub,
 	})
 
 	httpServer := &http.Server{

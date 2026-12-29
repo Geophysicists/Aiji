@@ -37,6 +37,7 @@ import {
 import { resolveIconUrl } from '../data/iconCatalog';
 import { ImagePickerAndEditorModal } from './ImagePickerAndEditorModal';
 import { ShareCardStudioModal, ShareStudioInput } from './ShareCardStudioModal';
+import { PrivacyEyeButton } from './PrivacyEyeButton';
 
 interface Props {
   initialCalendarMode?: boolean;
@@ -50,6 +51,7 @@ export const SubscriptionsWorkbench: React.FC<Props> = ({ initialCalendarMode = 
     subscriptionPriceHistory,
     settings,
     exchangeRates,
+    formatSummaryMoney,
     deleteSubscription,
     saveSubscriptionCategory,
     toggleSubscriptionCategoryStatus,
@@ -396,13 +398,17 @@ export const SubscriptionsWorkbench: React.FC<Props> = ({ initialCalendarMode = 
           currencySummaries.map(([cur, s]) => (
             <div key={cur} className="stat-card">
               <div className="stat-label">
-                <span>{cur} 订阅与买断累计花费</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  {cur} 订阅与买断累计花费
+                  <PrivacyEyeButton />
+                </span>
                 <span className="badge badge-core">{s.count} 项</span>
               </div>
-              <div className="stat-value tabular">{formatMoney(s.cumulative, cur)}</div>
+              <div className="stat-value tabular">{formatSummaryMoney(s.cumulative, cur)}</div>
               <div className="stat-sub tabular">
-                预计月均 {formatMoney(s.monthly, cur)} · 年化 {formatMoney(s.annual, cur)} · 未来30天{' '}
-                {formatMoney(s.upcoming30, cur)}
+                预计月均 {formatSummaryMoney(s.monthly, cur)} · 年化{' '}
+                {formatSummaryMoney(s.annual, cur)} · 未来30天{' '}
+                {formatSummaryMoney(s.upcoming30, cur)}
               </div>
             </div>
           ))

@@ -335,9 +335,48 @@ type SyncPullResponse struct {
 }
 
 type UserAccount struct {
-	ID        string `json:"id"`
-	Username  string `json:"username"`
-	Nickname  string `json:"nickname"`
-	WxOpenID  string `json:"wxOpenId,omitempty"`
-	CreatedAt int64  `json:"createdAt"`
+	ID            string `json:"id"`
+	Username      string `json:"username"`
+	Nickname      string `json:"nickname"`
+	Email         string `json:"email,omitempty"`
+	EmailVerified bool   `json:"emailVerified"`
+	Role          string `json:"role"`   // "user" | "super_admin"
+	Status        string `json:"status"` // "active" | "disabled"
+	WxOpenID      string `json:"wxOpenId,omitempty"`
+	CreatedAt     int64  `json:"createdAt"`
 }
+
+type AdminUserSummary struct {
+	UserAccount
+	UpdatedAt   int64 `json:"updatedAt"`
+	GoodsCount  int64 `json:"goodsCount"`
+	WealthCount int64 `json:"wealthCount"`
+	SubsCount   int64 `json:"subsCount"`
+	LedgerCount int64 `json:"ledgerCount"`
+}
+
+type SystemConfig struct {
+	SiteTitle                string `json:"siteTitle"`
+	AllowRegistration        bool   `json:"allowRegistration"`
+	AllowPublicWorkspace     bool   `json:"allowPublicWorkspace"`
+	RequireEmailVerification bool   `json:"requireEmailVerification"`
+	SmtpHost                 string `json:"smtpHost"`
+	SmtpPort                 int    `json:"smtpPort"`
+	SmtpUser                 string `json:"smtpUser"`
+	SmtpPass                 string `json:"smtpPass,omitempty"`
+	SmtpPassSet              bool   `json:"smtpPassSet"`
+	SmtpFrom                 string `json:"smtpFrom"`
+	SmtpSSLMode              string `json:"smtpSslMode"` // "ssl" | "starttls" | "none"
+	WxAppID                  string `json:"wxAppId"`
+	WxSecret                 string `json:"wxSecret,omitempty"`
+	WxSecretSet              bool   `json:"wxSecretSet"`
+}
+
+type PublicAuthConfig struct {
+	SiteTitle                string `json:"siteTitle"`
+	AllowRegistration        bool   `json:"allowRegistration"`
+	AllowPublicWorkspace     bool   `json:"allowPublicWorkspace"`
+	RequireEmailVerification bool   `json:"requireEmailVerification"`
+	SmtpConfigured           bool   `json:"smtpConfigured"`
+}
+

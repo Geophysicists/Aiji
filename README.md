@@ -47,30 +47,42 @@ docker compose up -d --build
 | 变量名 | 默认值 | 说明 |
 | :--- | :--- | :--- |
 | `PORT` | `8090` | HTTP 服务监听端口 |
-| `DATA_DIR` | `/data` | 本地持久化目录（存放 SQLite 文件、JWT 密钥与 `uploads/` 图片） |
+| `DATA_DIR` | `/data` | 本地持久化目录（存放 SQLite 文件、JWT 密钥、一次性管理员初始化密钥 `.admin_setup_token` 与 `uploads/` 图片） |
 | `DB_DRIVER` | `sqlite` | 数据库驱动：`sqlite` 或 `postgres` |
 | `DATABASE_URL` | `/data/aiji.db` | SQLite 文件路径，或 PostgreSQL 连接串 `postgres://user:pass@host:5432/aiji?sslmode=disable` |
 | `JWT_SECRET` | 自动生成并持久化 | 自定义 JWT 签名密钥 |
-| `REQUIRE_AUTH` | `false` | 设为 `true` 时强制要求登录后才可读写 API |
-| `WX_APPID` / `WX_SECRET` | 空 | 可选：配置后启用微信小程序 `POST /api/v1/auth/wechat` 一键登录 |
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD` | 空（使用 `.admin_setup_token`） | 可选：首次启动自动初始化超级管理员；未设置时访问 `/admin` 输入 `/data/.admin_setup_token` 中的一次性密钥完成初始化 |
+| `REQUIRE_AUTH` | `false` | 设为 `true`（或在 `/admin` 后台关闭公共体验空间）时强制登录后才可访问 |
+| `WX_APPID` / `WX_SECRET` | 空 | 可选：微信小程序登录密钥（亦可在 `/admin` 后台动态配置） |
 
 ---
 
-## 📱 多端增量同步 REST API 概览（Web / 微信小程序 / 移动客户端）
+## 🛡️ 超级管理员后台 (`/admin`) 与安全机制
+
+- **独立管理后台 (`/admin`)**：严格通过服务端 `super_admin` 角色鉴权保护（普通用户访问返回 `403`），支持全站运行与表容量监控、无引用孤立图片清理、用户增删改与重置密码/封禁、公开注册与公共空间开关、SMTP 发信邮箱配置（内置 QQ / 163 / 企业邮 / Gmail 预设与一键测试发信）及多端接入密钥管理。
+- **邮箱验证码注册与找回密码**：支持注册 6 位邮箱验证码校验（60 秒冷却、10 分钟有效、防暴力枚举）与通过安全邮箱自助重置密码。
+- **汇总金额隐私小眼睛**：各模块顶部净值、理财市值、负债、订阅与收支汇总卡片均支持一键隐藏/显示金额（掩码为 `¥ ****` 并跨刷新记忆状态）。
+
+---
+
+## 📱 多端增量同步 REST API 概览
 
 | 方法与路径 | 说明 |
 | :--- | :--- |
-| `GET /api/v1/health` | 服务健康状态、当前数据库引擎（`sqlite`/`postgres`）与服务端毫秒时间戳 |
-| `POST /api/v1/auth/register` | 注册独立账号（返回 30 天有效期 JWT Bearer Token） |
-| `POST /api/v1/auth/login` | 账号密码登录 |
+| `GET /api/v1/health` | 服务健康状态、版本号与服务端毫秒时间戳 |
+| `POST /api/v1/auth/send-code` | 发送注册 / 找回密码 / 绑定邮箱 6 位验证码 |
+| `POST /api/v1/auth/register` | 校验邮箱验证码并注册独立账号（签发 30 天 JWT） |
+| `POST /api/v1/auth/login` | 用户名或绑定邮箱登录 |
+| `POST /api/v1/auth/reset-password` | 通过邮箱验证码重置登录密码 |
 | `POST /api/v1/auth/wechat` | 微信小程序 `wx.login()` `code` 换取 OpenID 并签发 JWT |
+| `GET /api/v1/admin/*` | 超级管理员专属后台管理接口（用户管理、系统策略、SMTP 测试、存储清理） |
 | `GET /api/v1/bootstrap` | 拉取当前账号全量初始化快照 |
 | `GET /api/v1/sync/pull?since=<ms>` | **增量拉取**：返回 `updated_at > since` 的变更记录与 `deletions` 软删除墓碑列表 |
 | `POST /api/v1/sync/push` | **增量推送**：单事务原子 Upsert 任意变更表记录及删除墓碑 |
 | `PUT /api/v1/bundle` | 全量快照覆盖恢复（用于 `.aiji` / `.json` 备份导入） |
 | `POST /api/v1/media/upload` | 图片上传（支持 `multipart/form-data` 与 Base64 `dataUrl`，按 SHA-256 自动去重） |
 | `POST /api/v1/sync-codes` & `GET /api/v1/sync-codes/{code}` | 跨设备云端同步码创建与拉取 |
-| `GET /api/v1/reminders/due` | 查询当前处于提醒窗口期内的质保到期、续费与试用结束事项 |
+| `GET /api/v1/reminders/due` | 查询当前处于提醒窗口期内的质保到期、还款日、续费与试用结束事项 |
 
 ---
 

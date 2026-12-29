@@ -25,8 +25,73 @@ export interface UserAccount {
   id: string;
   username: string;
   nickname: string;
+  email?: string;
+  emailVerified?: boolean;
+  role?: 'user' | 'super_admin';
+  status?: 'active' | 'disabled';
   wxOpenId?: string;
   createdAt: number;
+}
+
+export interface PublicAuthConfig {
+  siteTitle: string;
+  allowRegistration: boolean;
+  allowPublicWorkspace: boolean;
+  requireEmailVerification: boolean;
+  smtpConfigured: boolean;
+}
+
+export interface AdminUserSummary extends UserAccount {
+  updatedAt: number;
+  goodsCount: number;
+  wealthCount: number;
+  subsCount: number;
+  ledgerCount: number;
+}
+
+export interface SystemConfig {
+  siteTitle: string;
+  allowRegistration: boolean;
+  allowPublicWorkspace: boolean;
+  requireEmailVerification: boolean;
+  smtpHost: string;
+  smtpPort: number;
+  smtpUser: string;
+  smtpPass?: string;
+  smtpPassSet: boolean;
+  smtpFrom: string;
+  smtpSslMode: 'ssl' | 'starttls' | 'none';
+  wxAppId: string;
+  wxSecret?: string;
+  wxSecretSet: boolean;
+}
+
+export interface AdminOverviewPayload {
+  runtime: {
+    version: string;
+    goVersion: string;
+    goroutines: number;
+    allocBytes: number;
+    sysBytes: number;
+    uptimeSeconds: number;
+    dbEngine: string;
+    smtpReady: boolean;
+    wechatReady: boolean;
+  };
+  users: {
+    total: number;
+    active: number;
+    disabled: number;
+    emailVerified: number;
+    superAdmins: number;
+  };
+  media: {
+    fileCount: number;
+    totalBytes: number;
+    orphanCount: number;
+    orphanBytes: number;
+  };
+  tables: Array<{ table: string; label: string; rows: number }>;
 }
 
 export interface DeletedRecord {
@@ -116,48 +181,82 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const aijiApi = {
   health: () =>
-    apiFetch<{ status: string; engine: string; version: string; serverTime: number }>(
-      './api/v1/health'
-    ),
+    apiFetch<{ status: string; version: string; serverTime: number }>('/api/v1/health'),
+
+  authConfig: () => apiFetch<PublicAuthConfig>('/api/v1/auth/config'),
 
   me: () =>
-    apiFetch<{ authenticated: boolean; user: UserAccount; engine: string }>('./api/v1/auth/me'),
+    apiFetch<{
+      authenticated: boolean;
+      requireLogin?: boolean;
+      allowRegister?: boolean;
+      emailVerify?: boolean;
+      user?: UserAccount;
+    }>('/api/v1/auth/me'),
+
+  sendEmailCode: (email: string, purpose: 'register' | 'reset_password' | 'bind_email') =>
+    apiFetch<{ ok: boolean; message: string }>('/api/v1/auth/send-code', {
+      method: 'POST',
+      body: JSON.stringify({ email, purpose }),
+    }),
 
   login: (username: string, password: string) =>
-    apiFetch<{ token: string; user: UserAccount }>('./api/v1/auth/login', {
+    apiFetch<{ token: string; user: UserAccount }>('/api/v1/auth/login', {
       method: 'POST',
       body: JSON.stringify({ username, password }),
     }),
 
-  register: (username: string, password: string, nickname: string) =>
-    apiFetch<{ token: string; user: UserAccount }>('./api/v1/auth/register', {
+  register: (payload: {
+    username: string;
+    email: string;
+    emailCode: string;
+    password: string;
+    nickname: string;
+  }) =>
+    apiFetch<{ token: string; user: UserAccount }>('/api/v1/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ username, password, nickname }),
+      body: JSON.stringify(payload),
     }),
 
-  bootstrap: () =>
-    apiFetch<PersistedBundle & { serverTime: number; engine: string }>('./api/v1/bootstrap'),
+  resetPassword: (payload: { email: string; emailCode: string; newPassword: string }) =>
+    apiFetch<{ ok: boolean; token: string; user: UserAccount }>('/api/v1/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  bindEmail: (payload: { email: string; emailCode: string }) =>
+    apiFetch<{ ok: boolean; user: UserAccount }>('/api/v1/auth/bind-email', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  changePassword: (payload: { oldPassword: string; newPassword: string }) =>
+    apiFetch<{ ok: boolean }>('/api/v1/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  bootstrap: () => apiFetch<PersistedBundle & { serverTime: number }>('/api/v1/bootstrap'),
 
   replaceBundle: (bundle: PersistedBundle) =>
-    apiFetch<PersistedBundle & { serverTime: number; engine: string }>('./api/v1/bundle', {
+    apiFetch<PersistedBundle & { serverTime: number }>('/api/v1/bundle', {
       method: 'PUT',
       body: JSON.stringify(bundle),
     }),
 
   resetDemo: () =>
-    apiFetch<PersistedBundle & { serverTime: number; engine: string }>(
-      './api/v1/bundle/reset-demo',
-      { method: 'POST' }
-    ),
+    apiFetch<PersistedBundle & { serverTime: number }>('/api/v1/bundle/reset-demo', {
+      method: 'POST',
+    }),
 
   pushDelta: (payload: SyncPushPayload) =>
-    apiFetch<{ ok: boolean; serverTime: number; engine: string }>('./api/v1/sync/push', {
+    apiFetch<{ ok: boolean; serverTime: number }>('/api/v1/sync/push', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
 
   pullDelta: (sinceMs: number) =>
-    apiFetch<SyncPullPayload>(`./api/v1/sync/pull?since=${sinceMs}`),
+    apiFetch<SyncPullPayload>(`/api/v1/sync/pull?since=${sinceMs}`),
 
   saveSyncCode: (payload: {
     syncCode: string;
@@ -166,17 +265,106 @@ export const aijiApi = {
     itemCount: number;
     sizeBytes: number;
   }) =>
-    apiFetch<{ ok: boolean; syncCode: string }>('./api/v1/sync-codes', {
+    apiFetch<{ ok: boolean; syncCode: string }>('/api/v1/sync-codes', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
 
   getSyncCodeBundle: (code: string) =>
-    apiFetch<PersistedBundle>(`./api/v1/sync-codes/${encodeURIComponent(code)}`),
+    apiFetch<PersistedBundle>(`/api/v1/sync-codes/${encodeURIComponent(code)}`),
 
   uploadImageDataUrl: (dataUrl: string) =>
-    apiFetch<{ url: string; path: string; hash: string; size: number }>('./api/v1/media/upload', {
+    apiFetch<{ url: string; path: string; hash: string; size: number }>('/api/v1/media/upload', {
       method: 'POST',
       body: JSON.stringify({ dataUrl }),
     }),
+
+  // Super Admin Console endpoints
+  admin: {
+    status: () =>
+      apiFetch<{
+        initialized: boolean;
+        authenticated: boolean;
+        isSuperAdmin: boolean;
+        user?: UserAccount;
+      }>('/api/v1/admin/status'),
+
+    bootstrap: (payload: {
+      setupToken: string;
+      username: string;
+      nickname: string;
+      email: string;
+      password: string;
+    }) =>
+      apiFetch<{ ok: boolean; token: string; user: UserAccount }>('/api/v1/admin/bootstrap', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+
+    overview: () => apiFetch<AdminOverviewPayload>('/api/v1/admin/overview'),
+
+    listUsers: () => apiFetch<{ items: AdminUserSummary[] }>('/api/v1/admin/users'),
+
+    createUser: (payload: {
+      username: string;
+      nickname: string;
+      email: string;
+      emailVerified: boolean;
+      password: string;
+      role: 'user' | 'super_admin';
+    }) =>
+      apiFetch<{ ok: boolean; user: UserAccount }>('/api/v1/admin/users', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+
+    updateUser: (
+      id: string,
+      payload: {
+        nickname?: string;
+        email?: string;
+        emailVerified?: boolean;
+        role?: 'user' | 'super_admin';
+        status?: 'active' | 'disabled';
+        newPassword?: string;
+      }
+    ) =>
+      apiFetch<{ ok: boolean; user: UserAccount }>(
+        `/api/v1/admin/users/${encodeURIComponent(id)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        }
+      ),
+
+    deleteUser: (id: string) =>
+      apiFetch<{ ok: boolean }>(`/api/v1/admin/users/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      }),
+
+    getConfig: () => apiFetch<SystemConfig>('/api/v1/admin/config'),
+
+    updateConfig: (cfg: SystemConfig) =>
+      apiFetch<{ ok: boolean; config: SystemConfig }>('/api/v1/admin/config', {
+        method: 'PUT',
+        body: JSON.stringify(cfg),
+      }),
+
+    testSmtp: (toEmail: string, config?: SystemConfig) =>
+      apiFetch<{ ok: boolean; message: string }>('/api/v1/admin/smtp/test', {
+        method: 'POST',
+        body: JSON.stringify({ toEmail, config }),
+      }),
+
+    cleanupMedia: () =>
+      apiFetch<{ ok: boolean; deletedCount: number; freedBytes: number }>(
+        '/api/v1/admin/media/cleanup',
+        { method: 'POST' }
+      ),
+
+    resetPublicWorkspace: () =>
+      apiFetch<{ ok: boolean }>('/api/v1/admin/public-workspace/reset', {
+        method: 'POST',
+      }),
+  },
 };

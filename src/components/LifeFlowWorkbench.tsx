@@ -31,6 +31,7 @@ import {
 import { useWorkbench } from '../store/WorkbenchContext';
 import { formatMoney, isRepaymentValueRecord } from '../utils/calculators';
 import { resolveIconUrl } from '../data/iconCatalog';
+import { PrivacyEyeButton } from './PrivacyEyeButton';
 
 export type LifeFlowSubTab = 'overview' | 'ledger' | 'cooling' | 'time' | 'mood';
 
@@ -148,6 +149,7 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
     finalizeCoolingItem,
     syncPurchasedSeedToGoods,
     deleteSeedItem,
+    formatSummaryMoney,
     notify,
   } = useWorkbench();
 
@@ -445,7 +447,10 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
       <div className="summary-strip" style={{ marginBottom: 0 }}>
         <div className="stat-card" onClick={() => switchTab('ledger')} style={{ cursor: 'pointer' }}>
           <span className="stat-label">
-            <span>{expenseLabelTitle}</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              {expenseLabelTitle}
+              <PrivacyEyeButton />
+            </span>
             {repayFilter === 'exclude_repay' && repayExpenseTotal > 0 && (
               <span className="badge badge-neutral">已剔除还贷</span>
             )}
@@ -459,32 +464,39 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
               color: repayFilter === 'only_repay' ? 'var(--color-repay)' : 'var(--text-primary)',
             }}
           >
-            {formatMoney(periodExpense, 'CNY')}
+            {formatSummaryMoney(periodExpense, 'CNY')}
           </span>
           <span className="stat-sub tabular">
             {repayFilter === 'only_repay' ? (
               <>
-                日常支出 {formatMoney(dailyExpenseTotal, 'CNY')} · 占总支出{' '}
+                日常支出 {formatSummaryMoney(dailyExpenseTotal, 'CNY')} · 占总支出{' '}
                 {allExpenseTotal > 0 ? Math.round((repayExpenseTotal / allExpenseTotal) * 100) : 0}%
               </>
             ) : repayFilter === 'exclude_repay' ? (
               <>
-                还贷支出 {formatMoney(repayExpenseTotal, 'CNY')} · 收入 {formatMoney(periodIncome, 'CNY')} · 日常结余{' '}
-                {formatMoney(periodIncome - dailyExpenseTotal, 'CNY')}
+                还贷支出 {formatSummaryMoney(repayExpenseTotal, 'CNY')} · 收入{' '}
+                {formatSummaryMoney(periodIncome, 'CNY')} · 日常结余{' '}
+                {formatSummaryMoney(periodIncome - dailyExpenseTotal, 'CNY')}
               </>
             ) : (
               <>
-                日常 {formatMoney(dailyExpenseTotal, 'CNY')} + 还贷 {formatMoney(repayExpenseTotal, 'CNY')} · 结余{' '}
-                {formatMoney(periodIncome - allExpenseTotal, 'CNY')}
+                日常 {formatSummaryMoney(dailyExpenseTotal, 'CNY')} + 还贷{' '}
+                {formatSummaryMoney(repayExpenseTotal, 'CNY')} · 结余{' '}
+                {formatSummaryMoney(periodIncome - allExpenseTotal, 'CNY')}
               </>
             )}
           </span>
         </div>
 
         <div className="stat-card" onClick={() => switchTab('cooling')} style={{ cursor: 'pointer' }}>
-          <span className="stat-label">冷静池已累计帮你拔草省下</span>
+          <span className="stat-label">
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              冷静池已累计帮你拔草省下
+              <PrivacyEyeButton />
+            </span>
+          </span>
           <span className="stat-value tabular" style={{ color: 'var(--color-gui)' }}>
-            {formatMoney(totalSavedByCooling, 'CNY')}
+            {formatSummaryMoney(totalSavedByCooling, 'CNY')}
           </span>
           <span className="stat-sub">
             {seedItems.filter((s) => s.status === 'cooling').length} 件冷静倒计时中 ·{' '}
@@ -915,11 +927,12 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                   cursor: 'pointer',
                 }}
               >
-                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  日常支出 (不含还贷)
+                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>日常支出 (不含还贷)</span>
+                  <PrivacyEyeButton size={13} />
                 </div>
                 <div className="tabular" style={{ fontSize: 16, fontWeight: 700, marginTop: 2 }}>
-                  {formatMoney(dailyExpenseTotal, 'CNY')}
+                  {formatSummaryMoney(dailyExpenseTotal, 'CNY')}
                 </div>
               </button>
 
@@ -946,7 +959,7 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                   className="tabular"
                   style={{ fontSize: 16, fontWeight: 700, marginTop: 2, color: 'var(--color-repay)' }}
                 >
-                  {formatMoney(repayExpenseTotal, 'CNY')}
+                  {formatSummaryMoney(repayExpenseTotal, 'CNY')}
                 </div>
               </button>
 
@@ -970,7 +983,7 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                   全部总支出 (含还贷)
                 </div>
                 <div className="tabular" style={{ fontSize: 16, fontWeight: 700, marginTop: 2 }}>
-                  {formatMoney(allExpenseTotal, 'CNY')}
+                  {formatSummaryMoney(allExpenseTotal, 'CNY')}
                 </div>
               </button>
             </div>

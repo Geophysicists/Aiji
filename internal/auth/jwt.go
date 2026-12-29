@@ -104,3 +104,54 @@ func (m *Manager) sign(unsigned string) string {
 	mac.Write([]byte(unsigned))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
+
+func AdminSetupTokenPath(dataDir string) string {
+	return filepath.Join(dataDir, ".admin_setup_token")
+}
+
+func EnsureAdminSetupToken(dataDir, envToken string) (string, error) {
+	if t := strings.TrimSpace(envToken); len(t) >= 8 {
+		_ = os.MkdirAll(dataDir, 0o755)
+		_ = os.WriteFile(AdminSetupTokenPath(dataDir), []byte(t+"\n"), 0o600)
+		return t, nil
+	}
+	p := AdminSetupTokenPath(dataDir)
+	if raw, err := os.ReadFile(p); err == nil {
+		if t := strings.TrimSpace(string(raw)); len(t) >= 8 {
+			return t, nil
+		}
+	}
+	buf := make([]byte, 12)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	tok := "AIJI-ADMIN-" + strings.ToUpper(hex.EncodeToString(buf)[:16])
+	_ = os.MkdirAll(dataDir, 0o755)
+	if err := os.WriteFile(p, []byte(tok+"\n"), 0o600); err != nil {
+		return "", err
+	}
+	return tok, nil
+}
+
+func VerifyAdminSetupToken(dataDir, envToken, candidate string) bool {
+	cand := strings.TrimSpace(candidate)
+	if len(cand) < 8 {
+		return false
+	}
+	if t := strings.TrimSpace(envToken); len(t) >= 8 {
+		if hmac.Equal([]byte(t), []byte(cand)) {
+			return true
+		}
+	}
+	raw, err := os.ReadFile(AdminSetupTokenPath(dataDir))
+	if err != nil {
+		return false
+	}
+	stored := strings.TrimSpace(string(raw))
+	return len(stored) >= 8 && hmac.Equal([]byte(stored), []byte(cand))
+}
+
+func ClearAdminSetupToken(dataDir string) {
+	_ = os.Remove(AdminSetupTokenPath(dataDir))
+}
+

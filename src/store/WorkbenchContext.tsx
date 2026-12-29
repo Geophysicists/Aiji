@@ -49,6 +49,8 @@ import {
 } from '../utils/calculators';
 import {
   aijiApi,
+  getAuthToken,
+  PublicAuthConfig,
   setAuthToken,
   SyncPullPayload,
   SyncPushPayload,
@@ -56,6 +58,7 @@ import {
 } from '../services/apiClient';
 
 const STORAGE_KEY = 'aiji_workbench_v2';
+const PRIVACY_HIDE_KEY = 'aiji_amounts_hidden_v1';
 
 export interface PersistedBundle {
   version: number;
@@ -113,16 +116,40 @@ interface WorkbenchContextValue {
   backupSnapshots: BackupSnapshotRecord[];
   toasts: ToastMessage[];
 
-  // Cloud DB & Multi-End Sync status
+  // Privacy Eye for Summary Amounts
+  amountsHidden: boolean;
+  toggleAmountsHidden: () => void;
+  formatSummaryMoney: (amount: number, currency?: CurrencyCode) => string;
+
+  // Cloud DB & Account Auth
   syncStatus: SyncStatus;
-  dbEngine: string | null;
   lastSyncedAt: number | null;
   currentUser: UserAccount | null;
   isAuthenticated: boolean;
+  authConfig: PublicAuthConfig;
+  requireLoginGate: boolean;
   loginAccount: (username: string, password: string) => Promise<void>;
-  registerAccount: (username: string, password: string, nickname: string) => Promise<void>;
+  sendVerificationCode: (
+    email: string,
+    purpose: 'register' | 'reset_password' | 'bind_email'
+  ) => Promise<void>;
+  registerAccount: (input: {
+    username: string;
+    email: string;
+    emailCode: string;
+    password: string;
+    nickname: string;
+  }) => Promise<void>;
+  resetPasswordWithEmail: (
+    email: string,
+    emailCode: string,
+    newPassword: string
+  ) => Promise<void>;
+  bindUserEmail: (email: string, emailCode: string) => Promise<void>;
+  changeUserPassword: (oldPassword: string, newPassword: string) => Promise<void>;
   logoutAccount: () => void;
   triggerManualSync: () => Promise<void>;
+  reloadSession: () => Promise<void>;
 
   notify: (text: string, type?: 'success' | 'info' | 'error') => void;
   updateSettings: (patch: Partial<WorkbenchSettings>) => void;
@@ -309,13 +336,53 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [bundle, setBundle] = useState<PersistedBundle>(() => createInitialLocalState());
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
+  const [amountsHidden, setAmountsHidden] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(PRIVACY_HIDE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleAmountsHidden = useCallback(() => {
+    setAmountsHidden((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(PRIVACY_HIDE_KEY, String(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  }, []);
+
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('connecting');
-  const [dbEngine, setDbEngine] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [authConfig, setAuthConfig] = useState<PublicAuthConfig>({
+    siteTitle: 'Ai 记',
+    allowRegistration: true,
+    allowPublicWorkspace: true,
+    requireEmailVerification: true,
+    smtpConfigured: false,
+  });
+  const [requireLoginGate, setRequireLoginGate] = useState(false);
 
   const cursorRef = useRef<number>(0);
+
+  const formatSummaryMoney = useCallback(
+    (amount: number, currency?: CurrencyCode) => {
+      const cur = currency || bundle.settings.baseCurrency || 'CNY';
+      const formatted = formatMoney(amount, cur);
+      if (!amountsHidden) return formatted;
+      // Preserve currency prefix symbol (e.g. ¥, $, €) while masking digits
+      const match = formatted.match(/^([^\d\-+]+|[+-][^\d]+)/);
+      const prefix = match ? match[0].trim() : '';
+      return prefix ? `${prefix} ****` : '****';
+    },
+    [amountsHidden, bundle.settings.baseCurrency]
+  );
 
   const notify = useCallback((text: string, type: 'success' | 'info' | 'error' = 'success') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
@@ -352,20 +419,45 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, [bundle.settings.themeMode, bundle.settings.accentTheme, bundle.settings.customAccentHex]);
 
-  // Bootstrap from Go Dual-Engine Backend on load / account change
+  // Bootstrap from Go Backend on load / account change
   const loadBootstrapFromServer = useCallback(async () => {
     setSyncStatus('connecting');
     try {
-      const [meRes, boot] = await Promise.all([aijiApi.me(), aijiApi.bootstrap()]);
-      setCurrentUser(meRes.user);
+      const pubCfg = await aijiApi.authConfig().catch(() => null);
+      if (pubCfg) {
+        setAuthConfig(pubCfg);
+      }
+
+      let meRes: Awaited<ReturnType<typeof aijiApi.me>>;
+      try {
+        meRes = await aijiApi.me();
+      } catch {
+        // Stale or revoked JWT token: clear and re-check once
+        if (getAuthToken()) {
+          setAuthToken(null);
+          meRes = await aijiApi.me();
+        } else {
+          throw new Error('offline');
+        }
+      }
+
+      if (meRes.requireLogin && !meRes.authenticated) {
+        setCurrentUser(null);
+        setIsAuthenticated(false);
+        setRequireLoginGate(true);
+        setSyncStatus('synced');
+        return;
+      }
+
+      setRequireLoginGate(false);
+      const boot = await aijiApi.bootstrap();
+      setCurrentUser(meRes.user || null);
       setIsAuthenticated(meRes.authenticated);
-      setDbEngine(boot.engine || meRes.engine || 'sqlite');
       setBundle(normalizeBundle(boot));
       cursorRef.current = boot.serverTime || Date.now();
       setLastSyncedAt(cursorRef.current);
       setSyncStatus('synced');
     } catch {
-      // If token expired, clear invalid token and retry default workspace once
       setSyncStatus('offline');
     }
   }, []);
@@ -383,7 +475,6 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (res.serverTime > cursorRef.current) {
           cursorRef.current = res.serverTime;
         }
-        if (res.engine) setDbEngine(res.engine);
         setLastSyncedAt(Date.now());
         setSyncStatus('synced');
       })
@@ -527,14 +618,70 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   };
 
-  const registerAccount = async (username: string, password: string, nickname: string) => {
+  const sendVerificationCode = async (
+    email: string,
+    purpose: 'register' | 'reset_password' | 'bind_email'
+  ) => {
     try {
-      const res = await aijiApi.register(username, password, nickname);
+      const res = await aijiApi.sendEmailCode(email, purpose);
+      notify(res.message || '验证码已发送至邮箱');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '发送验证码失败', 'error');
+      throw err;
+    }
+  };
+
+  const registerAccount = async (input: {
+    username: string;
+    email: string;
+    emailCode: string;
+    password: string;
+    nickname: string;
+  }) => {
+    try {
+      const res = await aijiApi.register(input);
       setAuthToken(res.token);
       await loadBootstrapFromServer();
-      notify(`独立账号 @${res.user.username} 创建成功，已开启多端实时同步！`);
+      notify(`个人账号 @${res.user.username} 注册成功，已绑定安全邮箱并开启同步！`);
     } catch (err) {
       notify(err instanceof Error ? err.message : '注册失败', 'error');
+      throw err;
+    }
+  };
+
+  const resetPasswordWithEmail = async (
+    email: string,
+    emailCode: string,
+    newPassword: string
+  ) => {
+    try {
+      const res = await aijiApi.resetPassword({ email, emailCode, newPassword });
+      setAuthToken(res.token);
+      await loadBootstrapFromServer();
+      notify(`密码重置成功，已为你自动登录账号 @${res.user.username}`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '重置密码失败', 'error');
+      throw err;
+    }
+  };
+
+  const bindUserEmail = async (email: string, emailCode: string) => {
+    try {
+      const res = await aijiApi.bindEmail({ email, emailCode });
+      setCurrentUser(res.user);
+      notify('安全邮箱绑定更新成功');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '绑定邮箱失败', 'error');
+      throw err;
+    }
+  };
+
+  const changeUserPassword = async (oldPassword: string, newPassword: string) => {
+    try {
+      await aijiApi.changePassword({ oldPassword, newPassword });
+      notify('登录密码修改成功');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '修改密码失败', 'error');
       throw err;
     }
   };
@@ -542,7 +689,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const logoutAccount = () => {
     setAuthToken(null);
     loadBootstrapFromServer();
-    notify('已退出私人账号，切回默认空间', 'info');
+    notify('已退出当前个人账号', 'info');
   };
 
   const activeGoods = useMemo(
@@ -2103,15 +2250,24 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         wallLayouts: bundle.wallLayouts,
         backupSnapshots: bundle.backupSnapshots,
         toasts,
+        amountsHidden,
+        toggleAmountsHidden,
+        formatSummaryMoney,
         syncStatus,
-        dbEngine,
         lastSyncedAt,
         currentUser,
         isAuthenticated,
+        authConfig,
+        requireLoginGate,
         loginAccount,
+        sendVerificationCode,
         registerAccount,
+        resetPasswordWithEmail,
+        bindUserEmail,
+        changeUserPassword,
         logoutAccount,
         triggerManualSync,
+        reloadSession: loadBootstrapFromServer,
         notify,
         updateSettings,
         updateExchangeRate,

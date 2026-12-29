@@ -453,6 +453,24 @@ func (s *Store) migrate(ctx context.Context) error {
 			created_at BIGINT NOT NULL
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_t_sync_codes_user ON t_sync_codes(user_id, created_at);`,
+
+		`CREATE TABLE IF NOT EXISTS system_config (
+			cfg_key TEXT PRIMARY KEY,
+			cfg_value TEXT NOT NULL,
+			updated_at BIGINT NOT NULL
+		);`,
+
+		`CREATE TABLE IF NOT EXISTS email_verification_codes (
+			id TEXT PRIMARY KEY,
+			email TEXT NOT NULL,
+			purpose TEXT NOT NULL,
+			code_hash TEXT NOT NULL,
+			attempts BIGINT NOT NULL DEFAULT 0,
+			expires_at BIGINT NOT NULL,
+			used_at BIGINT NOT NULL DEFAULT 0,
+			created_at BIGINT NOT NULL
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_email_codes_lookup ON email_verification_codes(email, purpose, created_at);`,
 	}
 
 	for _, ddl := range ddls {
@@ -473,6 +491,19 @@ func (s *Store) migrate(ctx context.Context) error {
 			return err
 		}
 	}
+
+	userAlterCols := [][2]string{
+		{"email", "TEXT NOT NULL DEFAULT ''"},
+		{"email_verified", "INTEGER NOT NULL DEFAULT 0"},
+		{"role", "TEXT NOT NULL DEFAULT 'user'"},
+		{"status", "TEXT NOT NULL DEFAULT 'active'"},
+	}
+	for _, col := range userAlterCols {
+		if err := s.addColumnIfNotExists(ctx, "users", col[0], col[1]); err != nil {
+			return err
+		}
+	}
+	_, _ = s.db.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);`)
 
 	return nil
 }
@@ -538,16 +569,27 @@ func (s *Store) EnsureDefaultUser(ctx context.Context) error {
 	return s.ReplaceFullBundle(ctx, "default", BuildStarterSeedBundle())
 }
 
-func (s *Store) CreateUser(ctx context.Context, username, passwordHash, nickname string) (*models.UserAccount, error) {
+func (s *Store) CreateUser(ctx context.Context, username, passwordHash, nickname, email string, emailVerified bool, role string) (*models.UserAccount, error) {
 	now := time.Now().UnixMilli()
 	id := uuid.NewString()
 	if nickname == "" {
 		nickname = username
 	}
+	if role == "" {
+		role = "user"
+	}
+	emailNorm := strings.ToLower(strings.TrimSpace(email))
+	if emailNorm != "" {
+		var existingID string
+		err := s.db.QueryRowContext(ctx, s.Rebind(`SELECT id FROM users WHERE LOWER(email) = ? AND id <> 'default'`), emailNorm).Scan(&existingID)
+		if err == nil && existingID != "" {
+			return nil, errors.New("email already in use")
+		}
+	}
 	_, err := s.db.ExecContext(
 		ctx,
-		s.Rebind(`INSERT INTO users (id, username, password_hash, nickname, wx_openid, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`),
-		id, username, passwordHash, nickname, "", now, now,
+		s.Rebind(`INSERT INTO users (id, username, password_hash, nickname, email, email_verified, role, status, wx_openid, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`),
+		id, username, passwordHash, nickname, emailNorm, boolToInt(emailVerified), role, "", now, now,
 	)
 	if err != nil {
 		return nil, err
@@ -555,48 +597,73 @@ func (s *Store) CreateUser(ctx context.Context, username, passwordHash, nickname
 	// Seed default categories and starter settings for newly registered user
 	_ = s.ReplaceFullBundle(ctx, id, BuildCleanUserBundle(nickname))
 	return &models.UserAccount{
-		ID:        id,
-		Username:  username,
-		Nickname:  nickname,
-		CreatedAt: now,
+		ID:            id,
+		Username:      username,
+		Nickname:      nickname,
+		Email:         emailNorm,
+		EmailVerified: emailVerified,
+		Role:          role,
+		Status:        "active",
+		CreatedAt:     now,
 	}, nil
 }
 
-func (s *Store) GetUserForLogin(ctx context.Context, username string) (*models.UserAccount, string, error) {
+func (s *Store) GetUserForLogin(ctx context.Context, accountOrEmail string) (*models.UserAccount, string, error) {
 	var u models.UserAccount
 	var hash string
+	var emailVerInt int
+	cleaned := strings.TrimSpace(accountOrEmail)
+	lowerCleaned := strings.ToLower(cleaned)
 	err := s.db.QueryRowContext(
 		ctx,
-		s.Rebind(`SELECT id, username, password_hash, nickname, wx_openid, created_at FROM users WHERE username = ?`),
-		username,
-	).Scan(&u.ID, &u.Username, &hash, &u.Nickname, &u.WxOpenID, &u.CreatedAt)
+		s.Rebind(`SELECT id, username, password_hash, nickname, email, email_verified, role, status, wx_openid, created_at
+			FROM users WHERE id <> 'default' AND (username = ? OR (email <> '' AND LOWER(email) = ?))`),
+		cleaned, lowerCleaned,
+	).Scan(&u.ID, &u.Username, &hash, &u.Nickname, &u.Email, &emailVerInt, &u.Role, &u.Status, &u.WxOpenID, &u.CreatedAt)
 	if err != nil {
 		return nil, "", err
+	}
+	u.EmailVerified = intToBool(emailVerInt)
+	if u.Role == "" {
+		u.Role = "user"
+	}
+	if u.Status == "" {
+		u.Status = "active"
 	}
 	return &u, hash, nil
 }
 
 func (s *Store) GetUserByID(ctx context.Context, id string) (*models.UserAccount, error) {
 	var u models.UserAccount
+	var emailVerInt int
 	err := s.db.QueryRowContext(
 		ctx,
-		s.Rebind(`SELECT id, username, nickname, wx_openid, created_at FROM users WHERE id = ?`),
+		s.Rebind(`SELECT id, username, nickname, email, email_verified, role, status, wx_openid, created_at FROM users WHERE id = ?`),
 		id,
-	).Scan(&u.ID, &u.Username, &u.Nickname, &u.WxOpenID, &u.CreatedAt)
+	).Scan(&u.ID, &u.Username, &u.Nickname, &u.Email, &emailVerInt, &u.Role, &u.Status, &u.WxOpenID, &u.CreatedAt)
 	if err != nil {
 		return nil, err
+	}
+	u.EmailVerified = intToBool(emailVerInt)
+	if u.Role == "" {
+		u.Role = "user"
+	}
+	if u.Status == "" {
+		u.Status = "active"
 	}
 	return &u, nil
 }
 
 func (s *Store) GetOrCreateWeChatUser(ctx context.Context, openID, nickname string) (*models.UserAccount, error) {
 	var u models.UserAccount
+	var emailVerInt int
 	err := s.db.QueryRowContext(
 		ctx,
-		s.Rebind(`SELECT id, username, nickname, wx_openid, created_at FROM users WHERE wx_openid = ?`),
+		s.Rebind(`SELECT id, username, nickname, email, email_verified, role, status, wx_openid, created_at FROM users WHERE wx_openid = ?`),
 		openID,
-	).Scan(&u.ID, &u.Username, &u.Nickname, &u.WxOpenID, &u.CreatedAt)
+	).Scan(&u.ID, &u.Username, &u.Nickname, &u.Email, &emailVerInt, &u.Role, &u.Status, &u.WxOpenID, &u.CreatedAt)
 	if err == nil {
+		u.EmailVerified = intToBool(emailVerInt)
 		return &u, nil
 	}
 	now := time.Now().UnixMilli()
@@ -610,7 +677,7 @@ func (s *Store) GetOrCreateWeChatUser(ctx context.Context, openID, nickname stri
 	}
 	_, err = s.db.ExecContext(
 		ctx,
-		s.Rebind(`INSERT INTO users (id, username, password_hash, nickname, wx_openid, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`),
+		s.Rebind(`INSERT INTO users (id, username, password_hash, nickname, email, email_verified, role, status, wx_openid, created_at, updated_at) VALUES (?, ?, ?, ?, '', 0, 'user', 'active', ?, ?, ?)`),
 		id, uname, "", nickname, openID, now, now,
 	)
 	if err != nil {
@@ -621,6 +688,8 @@ func (s *Store) GetOrCreateWeChatUser(ctx context.Context, openID, nickname stri
 		ID:        id,
 		Username:  uname,
 		Nickname:  nickname,
+		Role:      "user",
+		Status:    "active",
 		WxOpenID:  openID,
 		CreatedAt: now,
 	}, nil

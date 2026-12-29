@@ -29,6 +29,7 @@ import {
   formatMoney,
   isRepaymentValueRecord,
 } from '../utils/calculators';
+import { PrivacyEyeButton } from './PrivacyEyeButton';
 
 export type ReportSubTab = 'overview' | 'asset' | 'ledger' | 'ai_chat';
 
@@ -66,6 +67,8 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
     moodLogs,
     settings,
     exchangeRates,
+    amountsHidden,
+    formatSummaryMoney,
     notify,
   } = useWorkbench();
 
@@ -923,7 +926,7 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
                   {s.title} ({s.count}件)
                 </span>
                 <span>
-                  {formatMoney(s.amount, settings.baseCurrency)} ({pct}%)
+                  {formatSummaryMoney(s.amount, settings.baseCurrency)} ({pct}%)
                 </span>
               </div>
             );
@@ -932,6 +935,11 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
       </div>
     );
   };
+
+  const fmtCompactReport = (val: number) =>
+    amountsHidden
+      ? formatSummaryMoney(val, settings.baseCurrency)
+      : formatCompactMoney(val, settings.baseCurrency);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
@@ -982,37 +990,50 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
           <div className="summary-strip" style={{ marginBottom: 0 }}>
             <div className="stat-card">
               <span className="stat-label">
-                <span>个人真实总净值 ({settings.baseCurrency})</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  个人真实总净值 ({settings.baseCurrency})
+                  <PrivacyEyeButton />
+                </span>
                 <span className="badge badge-neutral">
-                  负债率 {wealthSummary.debtToAssetRatioPct.toFixed(1)}%
+                  负债率 {amountsHidden ? '**%' : `${wealthSummary.debtToAssetRatioPct.toFixed(1)}%`}
                 </span>
               </span>
               <span className="stat-value tabular">
-                {formatCompactMoney(wealthSummary.totalPersonalNetWorthBase, settings.baseCurrency)}
+                {fmtCompactReport(wealthSummary.totalPersonalNetWorthBase)}
               </span>
               <span className="stat-sub tabular">
-                理财 {formatCompactMoney(wealthSummary.investmentCurrentBase, settings.baseCurrency)} · 负债{' '}
-                {formatCompactMoney(wealthSummary.totalDebtBase, settings.baseCurrency)}
+                理财 {fmtCompactReport(wealthSummary.investmentCurrentBase)} · 负债{' '}
+                {fmtCompactReport(wealthSummary.totalDebtBase)}
               </span>
             </div>
             <div className="stat-card">
-              <span className="stat-label">物品账面净资产 ({settings.baseCurrency})</span>
+              <span className="stat-label">
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  物品账面净资产 ({settings.baseCurrency})
+                  <PrivacyEyeButton />
+                </span>
+              </span>
               <span className="stat-value tabular">
-                {formatMoney(assetStats.totalNet, settings.baseCurrency)}
+                {formatSummaryMoney(assetStats.totalNet, settings.baseCurrency)}
               </span>
               <span className="stat-sub tabular">
-                日均持有 {formatMoney(assetStats.totalDaily, settings.baseCurrency)}/天 · 二手回收{' '}
-                {formatMoney(assetStats.totalResaleRecovered, settings.baseCurrency)}
+                日均持有 {formatSummaryMoney(assetStats.totalDaily, settings.baseCurrency)}/天 · 二手回收{' '}
+                {formatSummaryMoney(assetStats.totalResaleRecovered, settings.baseCurrency)}
               </span>
             </div>
             <div className="stat-card">
-              <span className="stat-label">近30天账本“值”类长期投资率</span>
+              <span className="stat-label">
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  近30天账本“值”类长期投资率
+                  <PrivacyEyeButton />
+                </span>
+              </span>
               <span className="stat-value tabular" style={{ color: 'var(--color-gui)' }}>
                 {ledgerStats.guiPct}%
               </span>
               <span className="stat-sub tabular">
-                日常 {formatMoney(ledgerStats.rawDailyExpTotal, 'CNY')} · 还贷{' '}
-                {formatMoney(ledgerStats.rawRepayExpTotal, 'CNY')}
+                日常 {formatSummaryMoney(ledgerStats.rawDailyExpTotal, 'CNY')} · 还贷{' '}
+                {formatSummaryMoney(ledgerStats.rawRepayExpTotal, 'CNY')}
               </span>
             </div>
           </div>
@@ -1259,12 +1280,13 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
           <div className="summary-strip" style={{ marginBottom: 0 }}>
             <div className="stat-card">
               <span className="stat-label">
-                <span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                   {ledgerRepayFilter === 'exclude_repay'
                     ? '期间日常支出 (不含还贷)'
                     : ledgerRepayFilter === 'only_repay'
                     ? '期间还贷与信用还款支出'
                     : '期间总支出 (含还贷)'}
+                  <PrivacyEyeButton />
                 </span>
                 {ledgerStats.momPct != null && (
                   <span className="badge badge-xu">
@@ -1278,22 +1300,27 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
                   color: ledgerRepayFilter === 'only_repay' ? 'var(--color-repay)' : 'var(--text-primary)',
                 }}
               >
-                {formatMoney(ledgerStats.expTotal, 'CNY')}
+                {formatSummaryMoney(ledgerStats.expTotal, 'CNY')}
               </span>
               <span className="stat-sub tabular">
-                日均 {formatMoney(ledgerStats.dailyAvgExp, 'CNY')} · 同期日常{' '}
-                {formatMoney(ledgerStats.rawDailyExpTotal, 'CNY')} / 还贷{' '}
-                {formatMoney(ledgerStats.rawRepayExpTotal, 'CNY')}
+                日均 {formatSummaryMoney(ledgerStats.dailyAvgExp, 'CNY')} · 同期日常{' '}
+                {formatSummaryMoney(ledgerStats.rawDailyExpTotal, 'CNY')} / 还贷{' '}
+                {formatSummaryMoney(ledgerStats.rawRepayExpTotal, 'CNY')}
               </span>
             </div>
             <div className="stat-card">
-              <span className="stat-label">期间总收入</span>
+              <span className="stat-label">
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  期间总收入
+                  <PrivacyEyeButton />
+                </span>
+              </span>
               <span className="stat-value tabular" style={{ color: 'var(--color-gui)' }}>
-                {formatMoney(ledgerStats.incTotal, 'CNY')}
+                {formatSummaryMoney(ledgerStats.incTotal, 'CNY')}
               </span>
               <span className="stat-sub tabular">
                 期间结余（按当前支出筛选口径）{' '}
-                {formatMoney(ledgerStats.incTotal - ledgerStats.expTotal, 'CNY')}
+                {formatSummaryMoney(ledgerStats.incTotal - ledgerStats.expTotal, 'CNY')}
               </span>
             </div>
           </div>
