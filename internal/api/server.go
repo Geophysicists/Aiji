@@ -132,8 +132,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":     "ok",
 		"app":        "Ai 记 (Aiji)",
-		"version":    "2.2.0",
-		"engine":     s.store.Driver(),
+		"version":    "2.2.1",
 		"serverTime": time.Now().UnixMilli(),
 	})
 }
@@ -269,7 +268,6 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"authenticated": authed,
 		"user":          user,
-		"engine":        s.store.Driver(),
 	})
 }
 
@@ -368,7 +366,6 @@ func (s *Server) handleSyncPush(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":         true,
 		"serverTime": committedAt,
-		"engine":     s.store.Driver(),
 	})
 }
 

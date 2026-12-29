@@ -1356,7 +1356,6 @@ func (s *Store) GetFullBundle(ctx context.Context, userID string) (*models.Persi
 			AppName:                  "Ai 记 (Aiji)",
 			ExportedAt:               delta.ServerTime,
 			ServerTime:               delta.ServerTime,
-			Engine:                   s.driver,
 			Settings:                 delta.Settings,
 			ExchangeRates:            delta.ExchangeRates,
 			WallLayouts:              delta.WallLayouts,

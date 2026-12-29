@@ -60,7 +60,6 @@ const WorkbenchShell: React.FC = () => {
     settings,
     toasts,
     syncStatus,
-    dbEngine,
     currentUser,
     isAuthenticated,
     updateSettings,
@@ -558,7 +557,7 @@ const WorkbenchShell: React.FC = () => {
                   <strong>定期离线备份提示：</strong>
                   {syncStatus === 'offline'
                     ? '当前处于浏览器本地缓存模式，建议导出 .aiji 备份文件妥善留存。'
-                    : `数据已实时持久化至服务端 ${(dbEngine || 'SQL').toUpperCase()} 数据库，仍建议定期导出一份离线 .aiji 快照存档。`}
+                    : '数据已实时同步至云端，仍建议定期导出一份离线 .aiji 快照存档。'}
                 </span>
               </div>
               <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
