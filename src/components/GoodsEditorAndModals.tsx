@@ -47,6 +47,7 @@ export const GoodsEditorModal: React.FC<EditorProps> = ({ initialItem, onClose }
     goodsCategories,
     exchangeRates,
     reminders,
+    isAuthenticated,
     saveGoods,
     refreshLiveExchangeRates,
     notify,
@@ -202,7 +203,9 @@ export const GoodsEditorModal: React.FC<EditorProps> = ({ initialItem, onClose }
         reminderTime,
       }
     );
-    onClose();
+    if (isAuthenticated) {
+      onClose();
+    }
   };
 
   return (

@@ -51,6 +51,12 @@ func main() {
 		log.Fatalf("[aiji] failed to initialize default workspace: %v", err)
 	}
 
+	if trialHash, err := auth.HashPassword(db.TrialAccountDefaultPass); err == nil {
+		if tErr := store.EnsureTrialUser(context.Background(), trialHash); tErr != nil {
+			log.Printf("[aiji] warning: failed to provision trial demo user: %v", tErr)
+		}
+	}
+
 	// Optional Super Admin bootstrap via environment variables or one-time Setup Token
 	adminCount, _ := store.CountSuperAdmins(context.Background())
 	if adminCount == 0 {

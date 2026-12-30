@@ -59,14 +59,22 @@ export const GoodsWallView: React.FC<Props> = ({
   scopeLabel,
   onBack,
 }) => {
-  const { wallLayouts, saveWallLayout, settings, exchangeRates, notify } = useWorkbench();
+  const {
+    wallLayouts,
+    saveWallLayout,
+    settings,
+    exchangeRates,
+    isAuthenticated,
+    guestBlockedRevision,
+    notify,
+  } = useWorkbench();
   const saved = wallLayouts[scopeKey] || wallLayouts.all;
 
   const [isEditing, setIsEditing] = useState(true);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [exporting, setExporting] = useState(false);
 
-  const [config, setConfig] = useState<WallLayoutConfig>(() => {
+  const buildSavedConfig = () => {
     const auto = buildAutoGridPlacements(items);
     return {
       title: saved?.title || `${scopeLabel} · 私藏置物墙`,
@@ -75,7 +83,17 @@ export const GoodsWallView: React.FC<Props> = ({
       showPrices: saved?.showPrices ?? true,
       placements: { ...auto, ...(saved?.placements || {}) },
     };
-  });
+  };
+
+  const [config, setConfig] = useState<WallLayoutConfig>(() => buildSavedConfig());
+
+  // Revert local preview drag/slider changes whenever an unauthenticated write is blocked
+  useEffect(() => {
+    if (!isAuthenticated && guestBlockedRevision > 0) {
+      setConfig(buildSavedConfig());
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [guestBlockedRevision, isAuthenticated]);
 
   // Ensure any newly visible item has a placement
   useEffect(() => {
@@ -88,8 +106,10 @@ export const GoodsWallView: React.FC<Props> = ({
   }, [items]);
 
   const persist = (next: WallLayoutConfig) => {
-    setConfig(next);
     saveWallLayout(scopeKey, next);
+    if (isAuthenticated) {
+      setConfig(next);
+    }
   };
 
   const frameRef = useRef<HTMLDivElement | null>(null);

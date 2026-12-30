@@ -545,10 +545,23 @@ export const AdminConsolePage: React.FC<Props> = ({ onBackToWorkbench, onSession
     }
     try {
       await aijiApi.admin.resetPublicWorkspace();
-      showNotice('公共体验空间演示数据已重置');
+      showNotice('未登录只读演示空间数据已重置');
       await loadAdminDashboardData();
     } catch (err) {
       showNotice(err instanceof Error ? err.message : '重置失败', 'error');
+    }
+  };
+
+  const handleResetTrialDemo = async () => {
+    if (!window.confirm('确定将公开试用账号 (@demo) 名下的数据恢复为初始演示数据吗？（不影响其他注册用户）')) {
+      return;
+    }
+    try {
+      await aijiApi.admin.resetTrialWorkspace();
+      showNotice('公开试用账号 (@demo) 数据已恢复为初始样本');
+      await loadAdminDashboardData();
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : '重置试用账号失败', 'error');
     }
   };
 
@@ -921,8 +934,11 @@ export const AdminConsolePage: React.FC<Props> = ({ onBackToWorkbench, onSession
                       <button type="button" className="btn btn-sm" onClick={handleCleanupMedia}>
                         <HardDrive size={13} /> 清理无引用孤立图片 ({overview.media.orphanCount})
                       </button>
+                      <button type="button" className="btn btn-sm" onClick={handleResetTrialDemo}>
+                        <RefreshCw size={13} /> 重置试用账号 (@demo) 数据
+                      </button>
                       <button type="button" className="btn btn-sm" onClick={handleResetPublicDemo}>
-                        <RefreshCw size={13} /> 重置公共体验空间数据
+                        <RefreshCw size={13} /> 重置未登录演示空间
                       </button>
                     </div>
                   </div>

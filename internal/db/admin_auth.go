@@ -344,11 +344,16 @@ func (s *Store) CountSuperAdmins(ctx context.Context) (int, error) {
 	return cnt, err
 }
 
+const (
+	TrialAccountUsername    = "demo"
+	TrialAccountDefaultPass = "demo123456"
+)
+
 // BootstrapSuperAdmin creates the initial super_admin user, or upgrades an existing username to super_admin.
 func (s *Store) BootstrapSuperAdmin(ctx context.Context, username, passwordHash, nickname, email string) (*models.UserAccount, error) {
 	uname := strings.TrimSpace(username)
-	if len(uname) < 2 || len(uname) > 32 || uname == "default" {
-		return nil, errors.New("管理员用户名需为 2~32 个字符且不可为 default")
+	if len(uname) < 2 || len(uname) > 32 || uname == "default" || strings.EqualFold(uname, TrialAccountUsername) {
+		return nil, errors.New("管理员用户名需为 2~32 个字符（且不可为 default 或公开试用账号 demo）")
 	}
 	emailNorm := strings.ToLower(strings.TrimSpace(email))
 	if nickname == "" {
@@ -481,6 +486,10 @@ func (s *Store) UpdateAdminUser(ctx context.Context, actorAdminID, targetUserID 
 			return nil, errors.New("无效的账号状态")
 		}
 		nextStatus = *patch.Status
+	}
+
+	if strings.EqualFold(target.Username, TrialAccountUsername) && nextRole == "super_admin" {
+		return nil, errors.New("公开试用账号 demo 仅限普通用户权限，不可升级为超级管理员")
 	}
 
 	// Protect current super admin from self-lockout and protect last super admin
@@ -649,3 +658,81 @@ func (s *Store) GetReferencedUploadFilenames(ctx context.Context) (map[string]bo
 	}
 	return refs, nil
 }
+
+/* ---------------- NON-ADMIN TRIAL ACCOUNT (@demo) ---------------- */
+
+func (s *Store) EnsureTrialUser(ctx context.Context, passwordHash string) error {
+	var provisioned string
+	_ = s.db.QueryRowContext(
+		ctx,
+		s.Rebind(`SELECT cfg_value FROM system_config WHERE cfg_key = ?`),
+		"trial_user_provisioned",
+	).Scan(&provisioned)
+	if provisioned == "true" {
+		return nil
+	}
+
+	var existingID string
+	err := s.db.QueryRowContext(
+		ctx,
+		s.Rebind(`SELECT id FROM users WHERE LOWER(username) = ? LIMIT 1`),
+		TrialAccountUsername,
+	).Scan(&existingID)
+	if errors.Is(err, sql.ErrNoRows) || existingID == "" {
+		now := time.Now().UnixMilli()
+		newID := uuid.NewString()
+		_, iErr := s.db.ExecContext(
+			ctx,
+			s.Rebind(`INSERT INTO users (id, username, password_hash, nickname, email, email_verified, role, status, wx_openid, created_at, updated_at)
+				VALUES (?, ?, ?, ?, '', 0, 'user', 'active', '', ?, ?)`),
+			newID, TrialAccountUsername, passwordHash, "体验试用账号", now, now,
+		)
+		if iErr != nil {
+			return iErr
+		}
+		starter := BuildStarterSeedBundle()
+		if starter.Settings != nil {
+			starter.Settings["userNickname"] = "体验试用账号"
+		}
+		if rErr := s.ReplaceFullBundle(ctx, newID, starter); rErr != nil {
+			return rErr
+		}
+	}
+
+	now := time.Now().UnixMilli()
+	_, _ = s.db.ExecContext(
+		ctx,
+		s.Rebind(`INSERT INTO system_config (cfg_key, cfg_value, updated_at) VALUES (?, 'true', ?)
+			ON CONFLICT(cfg_key) DO UPDATE SET cfg_value = 'true', updated_at = EXCLUDED.updated_at`),
+		"trial_user_provisioned", now,
+	)
+	return nil
+}
+
+func (s *Store) IsTrialAccountAvailable(ctx context.Context) bool {
+	var id string
+	err := s.db.QueryRowContext(
+		ctx,
+		s.Rebind(`SELECT id FROM users WHERE LOWER(username) = ? AND role = 'user' AND status = 'active' LIMIT 1`),
+		TrialAccountUsername,
+	).Scan(&id)
+	return err == nil && id != ""
+}
+
+func (s *Store) ResetTrialWorkspace(ctx context.Context) error {
+	var trialID string
+	err := s.db.QueryRowContext(
+		ctx,
+		s.Rebind(`SELECT id FROM users WHERE LOWER(username) = ? AND role = 'user' LIMIT 1`),
+		TrialAccountUsername,
+	).Scan(&trialID)
+	if err != nil || trialID == "" {
+		return errors.New("试用账号 (@demo) 不存在或已被删除")
+	}
+	starter := BuildStarterSeedBundle()
+	if starter.Settings != nil {
+		starter.Settings["userNickname"] = "体验试用账号"
+	}
+	return s.ReplaceFullBundle(ctx, trialID, starter)
+}
+

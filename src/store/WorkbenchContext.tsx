@@ -142,7 +142,11 @@ interface WorkbenchContextValue {
   isAuthenticated: boolean;
   authConfig: PublicAuthConfig;
   requireLoginGate: boolean;
+  guestEditPromptOpen: boolean;
+  guestBlockedRevision: number;
+  dismissGuestEditPrompt: () => void;
   loginAccount: (username: string, password: string) => Promise<void>;
+  loginTrialAccount: () => Promise<void>;
   sendVerificationCode: (
     email: string,
     purpose: 'register' | 'reset_password' | 'bind_email'
@@ -354,14 +358,46 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     allowPublicWorkspace: true,
     requireEmailVerification: true,
     smtpConfigured: false,
+    trialEnabled: true,
+    trialUsername: 'demo',
+    trialPassword: 'demo123456',
   });
   const [requireLoginGate, setRequireLoginGate] = useState(false);
+  const [guestEditPromptOpen, setGuestEditPromptOpen] = useState(false);
+  const [guestBlockedRevision, setGuestBlockedRevision] = useState(0);
 
   const cursorRef = useRef<number>(0);
   const hasBootstrappedRef = useRef<boolean>(false);
   const pendingQueueRef = useRef<SyncPushPayload[]>([]);
+  const coalescedPayloadRef = useRef<SyncPushPayload | null>(null);
+  const coalesceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isFlushingRef = useRef<boolean>(false);
   const hadWriteFailureRef = useRef<boolean>(false);
+
+  const dismissGuestEditPrompt = useCallback(() => {
+    setGuestEditPromptOpen(false);
+  }, []);
+
+  const syncPendingCountState = useCallback(() => {
+    setPendingWriteCount(
+      pendingQueueRef.current.length + (coalescedPayloadRef.current ? 1 : 0)
+    );
+  }, []);
+
+  const clearCoalesceTimer = useCallback(() => {
+    if (coalesceTimerRef.current) {
+      clearTimeout(coalesceTimerRef.current);
+      coalesceTimerRef.current = null;
+    }
+  }, []);
+
+  const promoteCoalescedToQueue = useCallback(() => {
+    clearCoalesceTimer();
+    if (!coalescedPayloadRef.current) return;
+    pendingQueueRef.current.push(coalescedPayloadRef.current);
+    coalescedPayloadRef.current = null;
+    syncPendingCountState();
+  }, [clearCoalesceTimer, syncPendingCountState]);
 
   // Purge any historical localStorage business data on startup
   useEffect(() => {
@@ -386,13 +422,32 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setToasts((prev) => [...prev.slice(-3), { id, text, type }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3600);
+    }, 3800);
   }, []);
 
-  // Warn user before closing/refreshing browser tab if any DB write is still in-flight or awaiting retry
+  /**
+   * Blocks all write/edit mutations when not logged in, reminding the visitor
+   * to register a personal account or log into the non-admin trial account.
+   */
+  const guardAuthenticatedWrite = useCallback((): boolean => {
+    if (isAuthenticated) return true;
+    setGuestBlockedRevision((r) => r + 1);
+    setGuestEditPromptOpen(true);
+    notify(
+      '目前未登录账户，修改数据无法保存，请注册账户使用，或者登录试用账号体验',
+      'error'
+    );
+    return false;
+  }, [isAuthenticated, notify]);
+
+  // Warn user before closing/refreshing browser tab if any DB write is still in-flight or awaiting 400ms coalescing / retry
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (pendingQueueRef.current.length > 0 || isFlushingRef.current) {
+      if (
+        pendingQueueRef.current.length > 0 ||
+        Boolean(coalescedPayloadRef.current) ||
+        isFlushingRef.current
+      ) {
         e.preventDefault();
         e.returnValue = '仍有修改正在写入云端数据库，现在离开可能导致未入库修改丢失';
         return e.returnValue;
@@ -422,69 +477,80 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, [bundle.settings.themeMode, bundle.settings.accentTheme, bundle.settings.customAccentHex]);
 
   // Bootstrap directly from Go + SQL Database (no browser cache fallback)
-  const loadBootstrapFromServer = useCallback(async (opts?: { forceDiscardPending?: boolean }) => {
-    if (opts?.forceDiscardPending) {
-      pendingQueueRef.current = [];
-      setPendingWriteCount(0);
-      setLastWriteError(null);
-      hadWriteFailureRef.current = false;
-    } else if (pendingQueueRef.current.length > 0) {
-      // Never overwrite uncommitted user edits in memory with older server rows
-      return;
-    }
-
-    if (!hasBootstrappedRef.current) {
-      setIsBootstrapping(true);
-    }
-    setBootstrapError(null);
-    setSyncStatus('connecting');
-    try {
-      const pubCfg = await aijiApi.authConfig().catch(() => null);
-      if (pubCfg) {
-        setAuthConfig(pubCfg);
-      }
-
-      let meRes: Awaited<ReturnType<typeof aijiApi.me>>;
-      try {
-        meRes = await aijiApi.me();
-      } catch (err) {
-        // Stale or revoked JWT token: clear and re-check once
-        if (getAuthToken()) {
-          setAuthToken(null);
-          meRes = await aijiApi.me();
-        } else {
-          throw err;
-        }
-      }
-
-      if (meRes.requireLogin && !meRes.authenticated) {
-        setCurrentUser(null);
-        setIsAuthenticated(false);
-        setBundle(createEmptyMemoryState());
-        setRequireLoginGate(true);
-        hasBootstrappedRef.current = true;
-        setIsBootstrapping(false);
-        setSyncStatus('synced');
+  const loadBootstrapFromServer = useCallback(
+    async (opts?: { forceDiscardPending?: boolean }) => {
+      if (opts?.forceDiscardPending) {
+        clearCoalesceTimer();
+        coalescedPayloadRef.current = null;
+        pendingQueueRef.current = [];
+        setPendingWriteCount(0);
+        setLastWriteError(null);
+        hadWriteFailureRef.current = false;
+      } else if (
+        pendingQueueRef.current.length > 0 ||
+        Boolean(coalescedPayloadRef.current)
+      ) {
+        // Never overwrite uncommitted user edits in memory with older server rows
         return;
       }
 
-      setRequireLoginGate(false);
-      const boot = await aijiApi.bootstrap();
-      setCurrentUser(meRes.user || null);
-      setIsAuthenticated(meRes.authenticated);
-      setBundle(normalizeBundle(boot));
-      cursorRef.current = boot.serverTime || Date.now();
-      setLastSyncedAt(cursorRef.current);
-      hasBootstrappedRef.current = true;
-      setIsBootstrapping(false);
-      setSyncStatus('synced');
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : '无法连接云端数据库';
-      setBootstrapError(msg);
-      setIsBootstrapping(false);
-      setSyncStatus('offline');
-    }
-  }, []);
+      if (!hasBootstrappedRef.current) {
+        setIsBootstrapping(true);
+      }
+      setBootstrapError(null);
+      setSyncStatus('connecting');
+      try {
+        const pubCfg = await aijiApi.authConfig().catch(() => null);
+        if (pubCfg) {
+          setAuthConfig(pubCfg);
+        }
+
+        let meRes: Awaited<ReturnType<typeof aijiApi.me>>;
+        try {
+          meRes = await aijiApi.me();
+        } catch (err) {
+          // Stale or revoked JWT token: clear and re-check once
+          if (getAuthToken()) {
+            setAuthToken(null);
+            meRes = await aijiApi.me();
+          } else {
+            throw err;
+          }
+        }
+
+        if (meRes.requireLogin && !meRes.authenticated) {
+          setCurrentUser(null);
+          setIsAuthenticated(false);
+          setBundle(createEmptyMemoryState());
+          setRequireLoginGate(true);
+          hasBootstrappedRef.current = true;
+          setIsBootstrapping(false);
+          setSyncStatus('synced');
+          return;
+        }
+
+        setRequireLoginGate(false);
+        const boot = await aijiApi.bootstrap();
+        setCurrentUser(meRes.user || null);
+        setIsAuthenticated(meRes.authenticated);
+        if (meRes.authenticated) {
+          setGuestEditPromptOpen(false);
+        }
+        setBundle(normalizeBundle(boot));
+        cursorRef.current = boot.serverTime || Date.now();
+        setLastSyncedAt(cursorRef.current);
+        hasBootstrappedRef.current = true;
+        setIsBootstrapping(false);
+        setSyncStatus('synced');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '无法连接云端数据库';
+        setBootstrapError(msg);
+        setIsBootstrapping(false);
+        setSyncStatus('offline');
+      }
+    },
+    [clearCoalesceTimer]
+  );
 
   useEffect(() => {
     loadBootstrapFromServer();
@@ -492,9 +558,17 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   // Flush the ordered DB write queue sequentially to PostgreSQL / SQLite
   const flushWriteQueue = useCallback(
-    async (opts?: { silent?: boolean }): Promise<boolean> => {
+    async (opts?: { silent?: boolean; drainCoalesced?: boolean }): Promise<boolean> => {
+      if (opts?.drainCoalesced) {
+        promoteCoalescedToQueue();
+      }
       if (isFlushingRef.current) return false;
-      if (pendingQueueRef.current.length === 0) return true;
+      if (pendingQueueRef.current.length === 0) {
+        if (!coalescedPayloadRef.current) {
+          setSyncStatus('synced');
+        }
+        return true;
+      }
 
       isFlushingRef.current = true;
       setSyncStatus('syncing');
@@ -505,17 +579,21 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           try {
             const res = await aijiApi.pushDelta(head);
             pendingQueueRef.current.shift();
-            setPendingWriteCount(pendingQueueRef.current.length);
+            syncPendingCountState();
             if (res.serverTime > cursorRef.current) {
               cursorRef.current = res.serverTime;
             }
           } catch (err) {
             const errMsg = err instanceof Error ? err.message : '数据库连接异常';
-            // Non-retryable business validation error (e.g. read-only synced category)
-            if (errMsg.includes('只读') || errMsg.includes('解析增量同步载荷失败')) {
+            // Non-retryable business validation or auth rejection
+            if (
+              errMsg.includes('只读') ||
+              errMsg.includes('解析增量同步载荷失败') ||
+              errMsg.includes('未登录账户')
+            ) {
               pendingQueueRef.current.shift();
-              setPendingWriteCount(pendingQueueRef.current.length);
-              notify(`操作被数据库拒绝：${errMsg}`, 'error');
+              syncPendingCountState();
+              notify(errMsg, 'error');
               isFlushingRef.current = false;
               await loadBootstrapFromServer({ forceDiscardPending: true });
               return false;
@@ -537,7 +615,9 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         hadWriteFailureRef.current = false;
         setLastWriteError(null);
         setLastSyncedAt(Date.now());
-        setSyncStatus('synced');
+        if (!coalescedPayloadRef.current) {
+          setSyncStatus('synced');
+        }
         if (recovered) {
           notify('数据库连接已恢复，待保存修改已全部成功入库！');
         }
@@ -547,18 +627,63 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         isFlushingRef.current = false;
       }
     },
-    [loadBootstrapFromServer, notify]
+    [loadBootstrapFromServer, notify, promoteCoalescedToQueue, syncPendingCountState]
   );
 
-  // Enqueue a database write transaction immediately
+  // Enqueue a database write transaction:
+  // - Core ledger/asset CRUD commits immediately (0ms delay).
+  // - High-frequency preference/slider/wall adjustments coalesce over 400ms into 1 single SQL transaction.
   const dispatchDeltaPush = useCallback(
     (payload: SyncPushPayload) => {
+      const hasCoreEntity =
+        Boolean(payload.goods?.length) ||
+        Boolean(payload.goodsUsage?.length) ||
+        Boolean(payload.goodsCategories?.length) ||
+        Boolean(payload.subscriptions?.length) ||
+        Boolean(payload.subscriptionCategories?.length) ||
+        Boolean(payload.subscriptionPayments?.length) ||
+        Boolean(payload.subscriptionPriceHistory?.length) ||
+        Boolean(payload.reminders?.length) ||
+        Boolean(payload.valueRecords?.length) ||
+        Boolean(payload.wealthAccounts?.length) ||
+        Boolean(payload.wealthRepayments?.length) ||
+        Boolean(payload.moodLogs?.length) ||
+        Boolean(payload.timeSlices?.length) ||
+        Boolean(payload.seedItems?.length) ||
+        Boolean(payload.deletions?.length);
+
+      const isPurePreferenceOrWall =
+        !hasCoreEntity &&
+        Boolean(payload.settings || payload.wallLayouts || payload.exchangeRates);
+
+      if (isPurePreferenceOrWall) {
+        const prev = coalescedPayloadRef.current || {};
+        coalescedPayloadRef.current = {
+          settings: payload.settings ?? prev.settings,
+          exchangeRates: payload.exchangeRates ?? prev.exchangeRates,
+          wallLayouts: payload.wallLayouts
+            ? { ...(prev.wallLayouts || {}), ...payload.wallLayouts }
+            : prev.wallLayouts,
+        };
+        syncPendingCountState();
+        setSyncStatus('syncing');
+        clearCoalesceTimer();
+        coalesceTimerRef.current = setTimeout(() => {
+          coalesceTimerRef.current = null;
+          promoteCoalescedToQueue();
+          void flushWriteQueue();
+        }, 400);
+        return;
+      }
+
+      // Immediate flush for core CRUD records (preserving order after any pending preference draft)
+      promoteCoalescedToQueue();
       pendingQueueRef.current.push(payload);
-      setPendingWriteCount(pendingQueueRef.current.length);
+      syncPendingCountState();
       setSyncStatus('syncing');
       void flushWriteQueue();
     },
-    [flushWriteQueue]
+    [clearCoalesceTimer, flushWriteQueue, promoteCoalescedToQueue, syncPendingCountState]
   );
 
   const retryPendingWrites = useCallback(async () => {
@@ -566,7 +691,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       await loadBootstrapFromServer();
       return;
     }
-    await flushWriteQueue({ silent: false });
+    await flushWriteQueue({ silent: false, drainCoalesced: true });
   }, [bootstrapError, flushWriteQueue, loadBootstrapFromServer]);
 
   // Automatic 4-second retry & instant network-recovery flush whenever queue has uncommitted writes
@@ -578,8 +703,11 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
     }, 4000);
     const onOnline = () => {
-      if (pendingQueueRef.current.length > 0 && !isFlushingRef.current) {
-        void flushWriteQueue({ silent: true });
+      if (
+        (pendingQueueRef.current.length > 0 || Boolean(coalescedPayloadRef.current)) &&
+        !isFlushingRef.current
+      ) {
+        void flushWriteQueue({ silent: true, drainCoalesced: true });
       }
     };
     window.addEventListener('online', onOnline);
@@ -680,9 +808,9 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, []);
 
   const triggerManualSync = useCallback(async () => {
-    // Always flush any pending DB writes first so pull never races ahead of uncommitted edits
-    if (pendingQueueRef.current.length > 0) {
-      const flushed = await flushWriteQueue({ silent: true });
+    // Always flush any pending DB writes (including 400ms coalesced drafts) first so pull never races ahead of uncommitted edits
+    if (pendingQueueRef.current.length > 0 || Boolean(coalescedPayloadRef.current)) {
+      const flushed = await flushWriteQueue({ silent: true, drainCoalesced: true });
       if (!flushed) return;
     }
     if (isFlushingRef.current) return;
@@ -724,11 +852,29 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const res = await aijiApi.login(username, password);
       purgeLegacyBrowserDataCache();
       setAuthToken(res.token);
+      setGuestEditPromptOpen(false);
       hasBootstrappedRef.current = false;
       await loadBootstrapFromServer({ forceDiscardPending: true });
       notify(`欢迎回来，${res.user.nickname}！已直连云端数据库`);
     } catch (err) {
       notify(err instanceof Error ? err.message : '登录失败', 'error');
+      throw err;
+    }
+  };
+
+  const loginTrialAccount = async () => {
+    const trialU = authConfig.trialUsername || 'demo';
+    const trialP = authConfig.trialPassword || 'demo123456';
+    try {
+      const res = await aijiApi.login(trialU, trialP);
+      purgeLegacyBrowserDataCache();
+      setAuthToken(res.token);
+      setGuestEditPromptOpen(false);
+      hasBootstrappedRef.current = false;
+      await loadBootstrapFromServer({ forceDiscardPending: true });
+      notify(`已进入非管理员试用账号 (@${res.user.username})，现在可自由体验完整编辑与实时入库功能！`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '试用账号登录失败', 'error');
       throw err;
     }
   };
@@ -757,6 +903,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const res = await aijiApi.register(input);
       purgeLegacyBrowserDataCache();
       setAuthToken(res.token);
+      setGuestEditPromptOpen(false);
       hasBootstrappedRef.current = false;
       await loadBootstrapFromServer({ forceDiscardPending: true });
       notify(`个人账号 @${res.user.username} 注册成功，数据已直连云端数据库！`);
@@ -775,6 +922,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const res = await aijiApi.resetPassword({ email, emailCode, newPassword });
       purgeLegacyBrowserDataCache();
       setAuthToken(res.token);
+      setGuestEditPromptOpen(false);
       hasBootstrappedRef.current = false;
       await loadBootstrapFromServer({ forceDiscardPending: true });
       notify(`密码重置成功，已为你自动登录账号 @${res.user.username}`);
@@ -807,7 +955,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const logoutAccount = () => {
     if (
-      pendingQueueRef.current.length > 0 &&
+      (pendingQueueRef.current.length > 0 || Boolean(coalescedPayloadRef.current)) &&
       !window.confirm('当前仍有修改尚未写入云端数据库，退出账号将丢弃这些未入库修改，确定继续退出吗？')
     ) {
       return;
@@ -817,7 +965,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setBundle(createEmptyMemoryState());
     hasBootstrappedRef.current = false;
     void loadBootstrapFromServer({ forceDiscardPending: true });
-    notify('已退出当前个人账号，本地内存数据已清空', 'info');
+    notify('已退出账号，当前进入未登录只读浏览模式', 'info');
   };
 
   const activeGoods = useMemo(
@@ -849,12 +997,14 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const updateSettings = (patch: Partial<WorkbenchSettings>) => {
+    if (!guardAuthenticatedWrite()) return;
     const nextSettings = { ...bundle.settings, ...patch };
     setBundle((prev) => ({ ...prev, settings: nextSettings }));
     dispatchDeltaPush({ settings: nextSettings });
   };
 
   const updateExchangeRate = (code: CurrencyCode, rateToCny: number) => {
+    if (!guardAuthenticatedWrite()) return;
     if (!(rateToCny > 0)) return;
     const nextRates = { ...bundle.exchangeRates, [code]: rateToCny };
     setBundle((prev) => ({ ...prev, exchangeRates: nextRates }));
@@ -863,6 +1013,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const refreshLiveExchangeRates = async (): Promise<boolean> => {
+    if (!guardAuthenticatedWrite()) return false;
     try {
       const resp = await fetch('https://open.er-api.com/v6/latest/CNY');
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -896,6 +1047,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       id: nextId,
       sortOrder: itemInput.sortOrder ?? maxSort + 1,
     };
+    if (!guardAuthenticatedWrite()) return savedItem;
 
     const touchedReminders: ReminderRule[] = [];
     let nextReminders = [...bundle.reminders];
@@ -953,6 +1105,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const deleteGoods = (id: number) => {
+    if (!guardAuthenticatedWrite()) return;
     setBundle((prev) => ({
       ...prev,
       goods: prev.goods.map((g) => (g.id === id ? { ...g, deleteDate: todayISO() } : g)),
@@ -962,6 +1115,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const toggleGoodsFavorite = (id: number) => {
+    if (!guardAuthenticatedWrite()) return;
     const target = bundle.goods.find((g) => g.id === id);
     if (!target) return;
     const updated = { ...target, favorite: !target.favorite };
@@ -973,6 +1127,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const reorderGoods = (orderedIds: number[]) => {
+    if (!guardAuthenticatedWrite()) return;
     const rank = new Map(orderedIds.map((id, idx) => [id, idx + 1]));
     const changed: GoodsItem[] = [];
     const nextGoods = bundle.goods.map((g) => {
@@ -993,6 +1148,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     occurredAt?: number,
     note?: string
   ): boolean => {
+    if (!guardAuthenticatedWrite()) return false;
     if (delta === 0) return false;
     const target = bundle.goods.find((g) => g.id === goodsId);
     if (!target) return false;
@@ -1031,6 +1187,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const updateUsageTimestamp = (usageId: number, newOccurredAt: number) => {
+    if (!guardAuthenticatedWrite()) return;
     if (newOccurredAt > Date.now() + 60000) {
       notify('记录时间不能晚于当前时间', 'error');
       return;
@@ -1047,6 +1204,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const undoGoodsUsage = (usageId: number): boolean => {
+    if (!guardAuthenticatedWrite()) return false;
     const rec = bundle.goodsUsage.find((u) => u.id === usageId);
     if (!rec || rec.undoneAt) return false;
     const item = bundle.goods.find((g) => g.id === rec.goodsId);
@@ -1075,6 +1233,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const deleteGoodsUsage = (usageId: number): boolean => {
+    if (!guardAuthenticatedWrite()) return false;
     const rec = bundle.goodsUsage.find((u) => u.id === usageId);
     if (!rec) return false;
     const isEffective = !rec.undoneAt && !rec.archived;
@@ -1108,6 +1267,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     title,
     iconName,
   }) => {
+    if (!guardAuthenticatedWrite()) return;
     const clean = title.trim();
     if (!clean) return;
     if (id) {
@@ -1139,6 +1299,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const deleteGoodsCategory = (id: number) => {
+    if (!guardAuthenticatedWrite()) return;
     const affectedGoods = bundle.goods
       .filter((g) => g.categoryId === id)
       .map((g) => ({ ...g, categoryId: 0 }));
@@ -1155,6 +1316,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const reorderGoodsCategories = (orderedIds: number[]) => {
+    if (!guardAuthenticatedWrite()) return;
     const rank = new Map(orderedIds.map((id, i) => [id, i + 1]));
     const updated = [...bundle.goodsCategories]
       .map((c) => (rank.has(c.id) ? { ...c, sortOrder: rank.get(c.id)! } : c))
@@ -1174,6 +1336,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       createdAt: prevSub ? prevSub.createdAt : nowTs,
       updatedAt: nowTs,
     };
+    if (!guardAuthenticatedWrite()) return savedSub;
 
     let newHistEntry: SubscriptionPriceHistory | undefined;
     if (
@@ -1270,6 +1433,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const deleteSubscription = (id: number) => {
+    if (!guardAuthenticatedWrite()) return;
     const remIds = bundle.reminders
       .filter((r) => r.sourceType === 'subscription' && r.sourceId === id)
       .map((r) => r.id);
@@ -1292,6 +1456,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const saveSubscriptionCategory = (title: string, id?: number) => {
+    if (!guardAuthenticatedWrite()) return;
     const clean = title.trim();
     if (!clean) return;
     if (id) {
@@ -1342,6 +1507,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const toggleSubscriptionCategoryStatus = (id: number) => {
+    if (!guardAuthenticatedWrite()) return;
     const target = bundle.subscriptionCategories.find((c) => c.id === id);
     if (!target) return;
     const updated = { ...target, status: target.status === 1 ? 0 : 1 };
@@ -1355,6 +1521,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const deleteSubscriptionCategory = (id: number) => {
+    if (!guardAuthenticatedWrite()) return;
     const target = bundle.subscriptionCategories.find((c) => c.id === id);
     const affectedSubs = target
       ? bundle.subscriptions
@@ -1378,6 +1545,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const addSubscriptionPayment: WorkbenchContextValue['addSubscriptionPayment'] = (pInput) => {
+    if (!guardAuthenticatedWrite()) return;
     const nextId = Math.max(300, ...bundle.subscriptionPayments.map((p) => p.id)) + 1;
     const created: SubscriptionPayment = {
       ...pInput,
@@ -1396,6 +1564,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     paymentId: number,
     paymentStatus: SubscriptionPayment['paymentStatus']
   ) => {
+    if (!guardAuthenticatedWrite()) return;
     const target = bundle.subscriptionPayments.find((p) => p.id === paymentId);
     if (!target) return;
     const updated = { ...target, paymentStatus };
@@ -1416,6 +1585,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const deleteSubscriptionPayment = (paymentId: number) => {
+    if (!guardAuthenticatedWrite()) return;
     setBundle((prev) => ({
       ...prev,
       subscriptionPayments: prev.subscriptionPayments.filter((p) => p.id !== paymentId),
@@ -1442,6 +1612,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       createdAt: prevAcc ? prevAcc.createdAt : nowTs,
       updatedAt: nowTs,
     };
+    if (!guardAuthenticatedWrite()) return savedAcc;
 
     let nextReminders = [...bundle.reminders];
     const touchedReminders: ReminderRule[] = [];
@@ -1507,6 +1678,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     accountId,
     patch
   ) => {
+    if (!guardAuthenticatedWrite()) return;
     const target = bundle.wealthAccounts.find((w) => w.id === accountId && !w.deleteDate);
     if (!target) return;
     const updated: WealthAccount = {
@@ -1527,6 +1699,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const deleteWealthAccount = (id: number) => {
+    if (!guardAuthenticatedWrite()) return;
     const remIds = bundle.reminders
       .filter((r) => r.sourceType === 'wealth' && r.sourceId === id)
       .map((r) => r.id);
@@ -1549,6 +1722,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const recordWealthRepayment: WorkbenchContextValue['recordWealthRepayment'] = (input) => {
+    if (!guardAuthenticatedWrite()) return null;
     const acc = bundle.wealthAccounts.find((w) => w.id === input.accountId && !w.deleteDate);
     if (!acc || (acc.kind !== 'credit' && acc.kind !== 'loan')) {
       notify('仅信用账户或贷款账户支持记录还款', 'error');
@@ -1679,6 +1853,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const revokeWealthRepayment = (repaymentId: number) => {
+    if (!guardAuthenticatedWrite()) return;
     const rep = bundle.wealthRepayments.find((r) => r.id === repaymentId);
     if (!rep) return;
     const round2 = (v: number) => Math.round((Number(v) || 0) * 100) / 100;
@@ -1749,6 +1924,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   /* ---------------- VALUE LEDGER (WITH LOCKED REPAYMENT CATEGORY GUARD) ---------------- */
 
   const saveValueRecord: WorkbenchContextValue['saveValueRecord'] = (rec) => {
+    if (!guardAuthenticatedWrite()) return;
     if (
       rec.isAutoSync ||
       rec.type === 'repay' ||
@@ -1788,6 +1964,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const deleteValueRecord = (id: number) => {
+    if (!guardAuthenticatedWrite()) return;
     const target = bundle.valueRecords.find((r) => r.id === id);
     if (target && isRepaymentValueRecord(target)) {
       notify(
@@ -1805,6 +1982,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const saveMoodLog: WorkbenchContextValue['saveMoodLog'] = (mood) => {
+    if (!guardAuthenticatedWrite()) return;
     const nextId = mood.id ?? Math.max(600, ...bundle.moodLogs.map((m) => m.id)) + 1;
     const item: MoodLog = { ...mood, id: nextId };
     const nextSettings = awardMissionIfEligible(bundle.settings, 'first_mood', 20);
@@ -1826,6 +2004,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const shredMoodLog = (id: number) => {
+    if (!guardAuthenticatedWrite()) return;
     const target = bundle.moodLogs.find((m) => m.id === id);
     if (!target) return;
     const updated: MoodLog = { ...target, type: 'shred', isShredded: true };
@@ -1838,6 +2017,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const deleteMoodLog = (id: number) => {
+    if (!guardAuthenticatedWrite()) return;
     setBundle((prev) => ({
       ...prev,
       moodLogs: prev.moodLogs.filter((m) => m.id !== id),
@@ -1847,6 +2027,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const saveTimeSlice: WorkbenchContextValue['saveTimeSlice'] = (slice) => {
+    if (!guardAuthenticatedWrite()) return;
     const nextId = slice.id ?? Math.max(700, ...bundle.timeSlices.map((t) => t.id)) + 1;
     const item: TimeSlice = { ...slice, id: nextId };
     const nextSettings = awardMissionIfEligible(bundle.settings, 'first_time', 20);
@@ -1868,6 +2049,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const deleteTimeSlice = (id: number) => {
+    if (!guardAuthenticatedWrite()) return;
     setBundle((prev) => ({
       ...prev,
       timeSlices: prev.timeSlices.filter((t) => t.id !== id),
@@ -1879,6 +2061,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const saveSeedCoolingItem: WorkbenchContextValue['saveSeedCoolingItem'] = (itemInput) => {
     const nextId = itemInput.id ?? Math.max(800, ...bundle.seedItems.map((s) => s.id)) + 1;
     const saved: SeedCoolingItem = { ...itemInput, id: nextId };
+    if (!guardAuthenticatedWrite()) return saved;
     const nextSettings =
       saved.status === 'cooling'
         ? awardMissionIfEligible(bundle.settings, 'first_cooling', 40)
@@ -1906,6 +2089,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const moveSeedToCooling = (id: number, durationHours: number, triggerReason: string) => {
+    if (!guardAuthenticatedWrite()) return;
     const target = bundle.seedItems.find((s) => s.id === id);
     if (!target) return;
     const updated: SeedCoolingItem = {
@@ -1932,6 +2116,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     id: number,
     decision: 'purchased' | 'rejected' | 'back_to_seed'
   ) => {
+    if (!guardAuthenticatedWrite()) return;
     const target = bundle.seedItems.find((s) => s.id === id);
     if (!target) return;
     const updatedSeed: SeedCoolingItem =
@@ -1977,6 +2162,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const syncPurchasedSeedToGoods = (seedId: number, categoryId = 1): GoodsItem | null => {
+    if (!guardAuthenticatedWrite()) return null;
     const seed = bundle.seedItems.find((s) => s.id === seedId);
     if (!seed) return null;
     if (seed.syncedGoodsId) {
@@ -2010,6 +2196,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const deleteSeedItem = (id: number) => {
+    if (!guardAuthenticatedWrite()) return;
     setBundle((prev) => ({
       ...prev,
       seedItems: prev.seedItems.filter((s) => s.id !== id),
@@ -2019,6 +2206,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const updateReminderRule = (id: number, patch: Partial<ReminderRule>) => {
+    if (!guardAuthenticatedWrite()) return;
     const target = bundle.reminders.find((r) => r.id === id);
     if (!target) return;
     const updated = { ...target, ...patch, updatedAt: Date.now() };
@@ -2031,6 +2219,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const deleteReminderRule = (id: number) => {
+    if (!guardAuthenticatedWrite()) return;
     setBundle((prev) => ({
       ...prev,
       reminders: prev.reminders.filter((r) => r.id !== id),
@@ -2040,6 +2229,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const cleanInvalidReminders = (): number => {
+    if (!guardAuthenticatedWrite()) return 0;
     const invalidIds: number[] = [];
     const valid = bundle.reminders.filter((r) => {
       let ok = false;
@@ -2081,6 +2271,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const resyncReminders = (): number => {
+    if (!guardAuthenticatedWrite()) return 0;
     const nowTs = Date.now();
     let activeCount = 0;
     const next = bundle.reminders.map((r) => {
@@ -2097,12 +2288,14 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const saveWallLayout = (scopeKey: string, layout: WallLayoutConfig) => {
+    if (!guardAuthenticatedWrite()) return;
     const nextWalls = { ...bundle.wallLayouts, [scopeKey]: layout };
     setBundle((prev) => ({ ...prev, wallLayouts: nextWalls }));
     dispatchDeltaPush({ wallLayouts: nextWalls });
   };
 
   const claimMission = (missionId: string, pointsReward: number, label: string) => {
+    if (!guardAuthenticatedWrite()) return;
     if (bundle.settings.completedMissions.includes(missionId)) {
       notify('该任务奖励已领取', 'info');
       return;
@@ -2118,6 +2311,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const createBackupDownload = async (format: 'aiji' | 'json' = 'aiji'): Promise<string> => {
+    if (!guardAuthenticatedWrite()) return '';
     const nowTs = Date.now();
     const totalCount =
       activeGoods.length +
@@ -2219,6 +2413,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const applyRestoredPayload = async (parsed: Partial<PersistedBundle>) => {
+    if (!guardAuthenticatedWrite()) return;
     if (
       !parsed ||
       (!Array.isArray(parsed.goods) &&
@@ -2227,8 +2422,8 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     ) {
       throw new Error('备份文件缺少有效的资产、财富账户或订阅数据结构');
     }
-    if (pendingQueueRef.current.length > 0) {
-      await flushWriteQueue({ silent: true });
+    if (pendingQueueRef.current.length > 0 || Boolean(coalescedPayloadRef.current)) {
+      await flushWriteQueue({ silent: true, drainCoalesced: true });
     }
     const next = normalizeBundle({
       ...parsed,
@@ -2237,6 +2432,8 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setSyncStatus('syncing');
     try {
       const saved = await aijiApi.replaceBundle(next);
+      clearCoalesceTimer();
+      coalescedPayloadRef.current = null;
       pendingQueueRef.current = [];
       setPendingWriteCount(0);
       setLastWriteError(null);
@@ -2253,6 +2450,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const importBackupFile = async (file: File): Promise<void> => {
+    if (!guardAuthenticatedWrite()) return;
     try {
       let jsonText = '';
       try {
@@ -2279,6 +2477,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const importFromSyncCode = async (syncCodeInput: string): Promise<void> => {
+    if (!guardAuthenticatedWrite()) return;
     const clean = syncCodeInput.trim();
     if (!clean) {
       notify('请输入同步码或备份 JSON 口令', 'error');
@@ -2312,9 +2511,12 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const resetToDemoData = async () => {
+    if (!guardAuthenticatedWrite()) return;
     try {
       setSyncStatus('syncing');
       const fresh = await aijiApi.resetDemo();
+      clearCoalesceTimer();
+      coalescedPayloadRef.current = null;
       pendingQueueRef.current = [];
       setPendingWriteCount(0);
       setLastWriteError(null);
@@ -2333,6 +2535,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const clearAllData = async () => {
+    if (!guardAuthenticatedWrite()) return;
     const emptyBundle: PersistedBundle = {
       ...bundle,
       goods: [],
@@ -2360,6 +2563,8 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     try {
       setSyncStatus('syncing');
       const res = await aijiApi.replaceBundle(emptyBundle);
+      clearCoalesceTimer();
+      coalescedPayloadRef.current = null;
       pendingQueueRef.current = [];
       setPendingWriteCount(0);
       setLastWriteError(null);
@@ -2416,7 +2621,11 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         isAuthenticated,
         authConfig,
         requireLoginGate,
+        guestEditPromptOpen,
+        guestBlockedRevision,
+        dismissGuestEditPrompt,
         loginAccount,
+        loginTrialAccount,
         sendVerificationCode,
         registerAccount,
         resetPasswordWithEmail,

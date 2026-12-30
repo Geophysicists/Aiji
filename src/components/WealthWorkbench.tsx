@@ -78,6 +78,7 @@ export const WealthWorkbench: React.FC<Props> = ({
     formatSummaryMoney,
     wealthRepayments,
     reminders,
+    isAuthenticated,
     saveWealthAccount,
     quickUpdateWealthBalance,
     deleteWealthAccount,
@@ -871,11 +872,15 @@ export const WealthWorkbench: React.FC<Props> = ({
           exchangeRates={exchangeRates}
           onSave={(payload, remCfg) => {
             saveWealthAccount(payload, remCfg);
-            setEditorTarget(null);
+            if (isAuthenticated) setEditorTarget(null);
           }}
           onDelete={
             editorTarget.account
               ? () => {
+                  if (!isAuthenticated) {
+                    deleteWealthAccount(editorTarget.account!.id);
+                    return;
+                  }
                   if (window.confirm(`确定删除财富账户「${editorTarget.account!.name}」吗？`)) {
                     deleteWealthAccount(editorTarget.account!.id);
                     setEditorTarget(null);
@@ -893,7 +898,7 @@ export const WealthWorkbench: React.FC<Props> = ({
           account={quickBalanceAcc}
           onSave={(patch) => {
             quickUpdateWealthBalance(quickBalanceAcc.id, patch);
-            setQuickBalanceAcc(null);
+            if (isAuthenticated) setQuickBalanceAcc(null);
           }}
           onClose={() => setQuickBalanceAcc(null)}
         />

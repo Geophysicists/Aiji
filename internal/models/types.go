@@ -380,5 +380,8 @@ type PublicAuthConfig struct {
 	AllowPublicWorkspace     bool   `json:"allowPublicWorkspace"`
 	RequireEmailVerification bool   `json:"requireEmailVerification"`
 	SmtpConfigured           bool   `json:"smtpConfigured"`
+	TrialEnabled             bool   `json:"trialEnabled"`
+	TrialUsername            string `json:"trialUsername,omitempty"`
+	TrialPassword            string `json:"trialPassword,omitempty"`
 }
 

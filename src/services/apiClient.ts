@@ -39,6 +39,9 @@ export interface PublicAuthConfig {
   allowPublicWorkspace: boolean;
   requireEmailVerification: boolean;
   smtpConfigured: boolean;
+  trialEnabled?: boolean;
+  trialUsername?: string;
+  trialPassword?: string;
 }
 
 export interface AdminUserSummary extends UserAccount {
@@ -366,6 +369,11 @@ export const aijiApi = {
 
     resetPublicWorkspace: () =>
       apiFetch<{ ok: boolean }>('/api/v1/admin/public-workspace/reset', {
+        method: 'POST',
+      }),
+
+    resetTrialWorkspace: () =>
+      apiFetch<{ ok: boolean }>('/api/v1/admin/trial-workspace/reset', {
         method: 'POST',
       }),
   },

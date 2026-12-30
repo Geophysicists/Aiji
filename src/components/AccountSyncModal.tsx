@@ -17,12 +17,14 @@ import { useWorkbench } from '../store/WorkbenchContext';
 interface Props {
   onClose?: () => void;
   standalone?: boolean;
+  initialMode?: 'login' | 'register' | 'forgot';
   onOpenAdmin?: () => void;
 }
 
 export const AccountSyncModal: React.FC<Props> = ({
   onClose,
   standalone = false,
+  initialMode = 'login',
   onOpenAdmin,
 }) => {
   const {
@@ -35,6 +37,7 @@ export const AccountSyncModal: React.FC<Props> = ({
     syncStatus,
     lastSyncedAt,
     loginAccount,
+    loginTrialAccount,
     sendVerificationCode,
     registerAccount,
     resetPasswordWithEmail,
@@ -44,7 +47,7 @@ export const AccountSyncModal: React.FC<Props> = ({
     triggerManualSync,
   } = useWorkbench();
 
-  const [mode, setMode] = useState<'login' | 'register' | 'forgot'>('login');
+  const [mode, setMode] = useState<'login' | 'register' | 'forgot'>(initialMode);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [emailCode, setEmailCode] = useState('');
@@ -268,52 +271,75 @@ export const AccountSyncModal: React.FC<Props> = ({
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <span style={{ fontWeight: 700, fontSize: 16 }}>{currentUser.nickname}</span>
-                    {currentUser.role === 'super_admin' && (
+                    {currentUser.role === 'super_admin' ? (
                       <span className="badge badge-repay">超级管理员</span>
-                    )}
+                    ) : currentUser.username.toLowerCase() ===
+                      (authConfig.trialUsername || 'demo').toLowerCase() ? (
+                      <span className="badge badge-xu">试用账号 · 非管理员</span>
+                    ) : null}
                   </div>
                   <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                    账号：@{currentUser.username} · 私人独立空间
+                    账号：@{currentUser.username} ·{' '}
+                    {currentUser.username.toLowerCase() ===
+                    (authConfig.trialUsername || 'demo').toLowerCase()
+                      ? '公开体验试用空间（普通用户权限）'
+                      : '私人独立空间'}
                   </div>
                 </div>
               </div>
 
-              <div
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: 10,
-                  background: 'var(--bg-subtle)',
-                  fontSize: 12.5,
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: 8,
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Mail size={14} />
-                  <span>
-                    安全邮箱：
-                    <strong>{currentUser.email || '尚未绑定'}</strong>
-                  </span>
-                  {currentUser.email && (
-                    <span className={`badge ${currentUser.emailVerified ? 'badge-gui' : 'badge-xu'}`}>
-                      {currentUser.emailVerified ? '已验证' : '待验证'}
-                    </span>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost"
-                  onClick={() => {
-                    setShowBindEmailForm((v) => !v);
-                    setShowPwdForm(false);
+              {currentUser.username.toLowerCase() ===
+              (authConfig.trialUsername || 'demo').toLowerCase() ? (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    background: 'var(--bg-subtle)',
+                    fontSize: 12.5,
+                    color: 'var(--text-secondary)',
+                    lineHeight: 1.6,
                   }}
                 >
-                  {currentUser.email ? '更换邮箱' : '绑定邮箱'}
-                </button>
-              </div>
+                  当前正在使用公共非管理员试用账号体验完整读写落库功能。如需长期保存你的私人数据，请退出试用并注册专属个人账户。
+                </div>
+              ) : (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    background: 'var(--bg-subtle)',
+                    fontSize: 12.5,
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Mail size={14} />
+                    <span>
+                      安全邮箱：
+                      <strong>{currentUser.email || '尚未绑定'}</strong>
+                    </span>
+                    {currentUser.email && (
+                      <span className={`badge ${currentUser.emailVerified ? 'badge-gui' : 'badge-xu'}`}>
+                        {currentUser.emailVerified ? '已验证' : '待验证'}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    onClick={() => {
+                      setShowBindEmailForm((v) => !v);
+                      setShowPwdForm(false);
+                    }}
+                  >
+                    {currentUser.email ? '更换邮箱' : '绑定邮箱'}
+                  </button>
+                </div>
+              )}
 
               {showBindEmailForm && (
                 <form
@@ -442,16 +468,32 @@ export const AccountSyncModal: React.FC<Props> = ({
                     <Shield size={14} /> 进入后台管理系统
                   </button>
                 )}
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    setShowPwdForm((v) => !v);
-                    setShowBindEmailForm(false);
-                  }}
-                >
-                  <KeyRound size={14} /> 修改密码
-                </button>
+                {currentUser.username.toLowerCase() ===
+                (authConfig.trialUsername || 'demo').toLowerCase() ? (
+                  authConfig.allowRegistration && (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => {
+                        logoutAccount();
+                        setMode('register');
+                      }}
+                    >
+                      <UserPlus size={14} /> 退出试用并注册个人账号
+                    </button>
+                  )
+                ) : (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      setShowPwdForm((v) => !v);
+                      setShowBindEmailForm(false);
+                    }}
+                  >
+                    <KeyRound size={14} /> 修改密码
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn"
@@ -491,6 +533,47 @@ export const AccountSyncModal: React.FC<Props> = ({
                   <KeyRound size={13} /> 找回密码
                 </button>
               </div>
+
+              {authConfig.trialEnabled !== false && (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    background: 'var(--bg-subtle)',
+                    border: '1px dashed var(--border-strong)',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 8,
+                    fontSize: 12.5,
+                  }}
+                >
+                  <div>
+                    <strong>试用账号体验</strong>（非管理员）：账号{' '}
+                    <code>{authConfig.trialUsername || 'demo'}</code> · 密码{' '}
+                    <code>{authConfig.trialPassword || 'demo123456'}</code>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={submitting}
+                    onClick={async () => {
+                      setSubmitting(true);
+                      try {
+                        await loginTrialAccount();
+                        onClose?.();
+                      } catch {
+                        // handled in context
+                      } finally {
+                        setSubmitting(false);
+                      }
+                    }}
+                  >
+                    一键登录试用账号
+                  </button>
+                </div>
+              )}
 
               {mode === 'login' && (
                 <>

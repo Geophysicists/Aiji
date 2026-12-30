@@ -93,6 +93,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/admin/smtp/test", s.requireSuperAdmin(s.handleAdminTestSMTP))
 	s.mux.HandleFunc("POST /api/v1/admin/media/cleanup", s.requireSuperAdmin(s.handleAdminCleanupMedia))
 	s.mux.HandleFunc("POST /api/v1/admin/public-workspace/reset", s.requireSuperAdmin(s.handleAdminResetPublicWorkspace))
+	s.mux.HandleFunc("POST /api/v1/admin/trial-workspace/reset", s.requireSuperAdmin(s.handleAdminResetTrialWorkspace))
 
 	// Full Bootstrap & Atomic Bundle Replace
 	s.mux.HandleFunc("GET /api/v1/bootstrap", s.handleBootstrap)
@@ -131,6 +132,8 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 	})
 }
 
+const unauthenticatedWriteMessage = "目前未登录账户，修改数据无法保存，请注册账户使用，或者登录试用账号体验"
+
 func (s *Server) currentSMTPConfig(sysCfg models.SystemConfig) mail.SMTPConfig {
 	return mail.SMTPConfig{
 		Host:     sysCfg.SmtpHost,
@@ -167,6 +170,20 @@ func (s *Server) resolveAuthenticatedUser(r *http.Request) (*models.UserAccount,
 	return user, nil
 }
 
+// requireWriteUserID enforces that all data modifications require a logged-in account (or trial account),
+// keeping the unauthenticated public showcase strictly read-only.
+func (s *Server) requireWriteUserID(r *http.Request) (string, error) {
+	hdr := strings.TrimSpace(r.Header.Get("Authorization"))
+	if !strings.HasPrefix(strings.ToLower(hdr), "bearer ") || strings.TrimSpace(hdr[7:]) == "" {
+		return "", errors.New(unauthenticatedWriteMessage)
+	}
+	u, err := s.resolveAuthenticatedUser(r)
+	if err != nil {
+		return "", err
+	}
+	return u.ID, nil
+}
+
 func (s *Server) resolveUser(r *http.Request) (userID string, isAuthenticated bool, err error) {
 	hdr := strings.TrimSpace(r.Header.Get("Authorization"))
 	if strings.HasPrefix(strings.ToLower(hdr), "bearer ") && strings.TrimSpace(hdr[7:]) != "" {
@@ -189,7 +206,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":     "ok",
 		"app":        "Ai 记 (Aiji)",
-		"version":    "2.3.2",
+		"version":    "2.3.3",
 		"serverTime": time.Now().UnixMilli(),
 	})
 }
@@ -197,13 +214,20 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAuthConfig(w http.ResponseWriter, r *http.Request) {
 	sysCfg, _ := s.store.GetSystemConfigRaw(r.Context(), s.cfg.WxAppID, s.cfg.WxSecret)
 	smtpCfg := s.currentSMTPConfig(sysCfg)
-	writeJSON(w, http.StatusOK, models.PublicAuthConfig{
+	trialAvail := s.store.IsTrialAccountAvailable(r.Context())
+	resp := models.PublicAuthConfig{
 		SiteTitle:                sysCfg.SiteTitle,
 		AllowRegistration:        sysCfg.AllowRegistration,
 		AllowPublicWorkspace:     !s.cfg.RequireAuth && sysCfg.AllowPublicWorkspace,
 		RequireEmailVerification: sysCfg.RequireEmailVerification,
 		SmtpConfigured:           smtpCfg.IsConfigured(),
-	})
+		TrialEnabled:             trialAvail,
+	}
+	if trialAvail {
+		resp.TrialUsername = db.TrialAccountUsername
+		resp.TrialPassword = db.TrialAccountDefaultPass
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleSendEmailCode(w http.ResponseWriter, r *http.Request) {
@@ -458,6 +482,10 @@ func (s *Server) handleBindEmail(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, authErr.Error())
 		return
 	}
+	if strings.EqualFold(user.Username, db.TrialAccountUsername) {
+		writeError(w, http.StatusForbidden, "公开试用账号不支持绑定个人邮箱，请注册属于你的独立个人账号")
+		return
+	}
 	var body struct {
 		Email     string `json:"email"`
 		EmailCode string `json:"emailCode"`
@@ -496,6 +524,10 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	authedUser, authErr := s.resolveAuthenticatedUser(r)
 	if authErr != nil {
 		writeError(w, http.StatusUnauthorized, authErr.Error())
+		return
+	}
+	if strings.EqualFold(authedUser.Username, db.TrialAccountUsername) {
+		writeError(w, http.StatusForbidden, "公开试用账号不支持修改密码，请注册属于你的独立个人账号")
 		return
 	}
 	var body struct {
@@ -633,7 +665,7 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleReplaceBundle(w http.ResponseWriter, r *http.Request) {
-	uid, _, err := s.resolveUser(r)
+	uid, err := s.requireWriteUserID(r)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, err.Error())
 		return
@@ -657,7 +689,7 @@ func (s *Server) handleReplaceBundle(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleResetDemo(w http.ResponseWriter, r *http.Request) {
-	uid, _, err := s.resolveUser(r)
+	uid, err := s.requireWriteUserID(r)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, err.Error())
 		return
@@ -690,7 +722,7 @@ func (s *Server) handleSyncPull(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSyncPush(w http.ResponseWriter, r *http.Request) {
-	uid, _, err := s.resolveUser(r)
+	uid, err := s.requireWriteUserID(r)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, err.Error())
 		return
@@ -717,7 +749,7 @@ func (s *Server) handleSyncPush(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreateSyncCode(w http.ResponseWriter, r *http.Request) {
-	uid, _, err := s.resolveUser(r)
+	uid, err := s.requireWriteUserID(r)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, err.Error())
 		return
@@ -765,7 +797,7 @@ func (s *Server) handleGetSyncCode(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMediaUpload(w http.ResponseWriter, r *http.Request) {
-	if _, _, err := s.resolveUser(r); err != nil {
+	if _, err := s.requireWriteUserID(r); err != nil {
 		writeError(w, http.StatusUnauthorized, err.Error())
 		return
 	}

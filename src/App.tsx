@@ -40,6 +40,7 @@ import { OcrImportModal } from './components/OcrImportModal';
 import { GoodsEditorModal } from './components/GoodsEditorAndModals';
 import { AccountSyncModal } from './components/AccountSyncModal';
 import { AdminConsolePage } from './components/AdminConsolePage';
+import { GuestEditPromptModal } from './components/GuestEditPromptModal';
 
 type PrimarySection =
   | 'goods'
@@ -113,6 +114,7 @@ const WorkbenchShell: React.FC = () => {
   const [showQuickGoodsEditor, setShowQuickGoodsEditor] = useState(false);
   const [quickWealthKind, setQuickWealthKind] = useState<WealthAccountKind | null>(null);
   const [showAccountModal, setShowAccountModal] = useState(false);
+  const [accountModalMode, setAccountModalMode] = useState<'login' | 'register'>('login');
   const [backupBannerDismissed, setBackupBannerDismissed] = useState(false);
 
   // Global Cmd/Ctrl + K shortcut
@@ -641,7 +643,10 @@ const WorkbenchShell: React.FC = () => {
               id="btn-account-sync"
               type="button"
               className="btn btn-sm"
-              onClick={() => setShowAccountModal(true)}
+              onClick={() => {
+                setAccountModalMode('login');
+                setShowAccountModal(true);
+              }}
               title="云端数据库直连状态与私人账号空间"
             >
               <span
@@ -653,7 +658,7 @@ const WorkbenchShell: React.FC = () => {
                   background:
                     syncStatus === 'offline' || Boolean(lastWriteError)
                       ? 'var(--color-fou)'
-                      : syncStatus === 'syncing' || pendingWriteCount > 0
+                      : !isAuthenticated || syncStatus === 'syncing' || pendingWriteCount > 0
                       ? 'var(--color-luck)'
                       : 'var(--color-gui)',
                 }}
@@ -668,7 +673,7 @@ const WorkbenchShell: React.FC = () => {
                   ? '连接异常'
                   : isAuthenticated && currentUser
                   ? `@${currentUser.username}`
-                  : '数据库已直连'}
+                  : '未登录 · 只读'}
               </span>
             </button>
             <button
@@ -883,10 +888,22 @@ const WorkbenchShell: React.FC = () => {
 
       {showAccountModal && (
         <AccountSyncModal
+          initialMode={accountModalMode}
           onClose={() => setShowAccountModal(false)}
           onOpenAdmin={openAdminPage}
         />
       )}
+
+      <GuestEditPromptModal
+        onOpenRegister={() => {
+          setAccountModalMode('register');
+          setShowAccountModal(true);
+        }}
+        onOpenLogin={() => {
+          setAccountModalMode('login');
+          setShowAccountModal(true);
+        }}
+      />
 
       {/* Toast Notifications */}
       <div className="toast-container">

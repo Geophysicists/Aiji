@@ -745,7 +745,8 @@ const SubscriptionEditorModal: React.FC<{
   initialSub: SubscriptionItem | null;
   onClose: () => void;
 }> = ({ initialSub, onClose }) => {
-  const { subscriptionCategories, reminders, saveSubscription, notify } = useWorkbench();
+  const { subscriptionCategories, reminders, isAuthenticated, saveSubscription, notify } =
+    useWorkbench();
 
   const existingRenewalRem = initialSub
     ? reminders.find(
@@ -864,7 +865,9 @@ const SubscriptionEditorModal: React.FC<{
         trial: { enabled: trialRemind, daysBefore: 2, reminderTime: '09:30' },
       }
     );
-    onClose();
+    if (isAuthenticated) {
+      onClose();
+    }
   };
 
   return (

@@ -124,7 +124,7 @@ function parseOrderTextToItems(rawText: string, sourceLabel: string, previewUrl?
 }
 
 export const OcrImportModal: React.FC<Props> = ({ onClose }) => {
-  const { goodsCategories, saveGoods, notify } = useWorkbench();
+  const { goodsCategories, isAuthenticated, saveGoods, notify } = useWorkbench();
   const [staged, setStaged] = useState<StagedOcrItem[]>([]);
   const [scanning, setScanning] = useState(false);
   const [progressText, setProgressText] = useState('');
@@ -234,12 +234,30 @@ export const OcrImportModal: React.FC<Props> = ({ onClose }) => {
       favorite: false,
       remarks: `通过订单识图录入（${it.sourceLabel}）`,
     });
+    if (!isAuthenticated) return;
     setStaged((prev) => prev.filter((x) => x.tempId !== it.tempId));
   };
 
   const confirmAll = () => {
     const valid = staged.filter((s) => s.name.trim().length > 0);
     if (valid.length === 0) return;
+    if (!isAuthenticated) {
+      saveGoods({
+        name: valid[0].name.trim(),
+        price: Math.max(0, Number(valid[0].price) || 0),
+        currency: 'CNY',
+        exchangeRateToCny: 1,
+        purchaseDate: valid[0].purchaseDate || todayISO(),
+        iconName: valid[0].iconName,
+        categoryId: valid[0].categoryId,
+        tags: ['识图入库'],
+        surcharges: [],
+        incomes: [],
+        favorite: false,
+        remarks: `通过订单识图批量录入（${valid[0].sourceLabel}）`,
+      });
+      return;
+    }
     valid.forEach((it) => {
       saveGoods({
         name: it.name.trim(),

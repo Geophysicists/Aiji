@@ -170,7 +170,7 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request, _ *
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"runtime": map[string]any{
-			"version":       "2.3.2",
+			"version":       "2.3.3",
 			"goVersion":     runtime.Version(),
 			"goroutines":    runtime.NumGoroutine(),
 			"allocBytes":    mem.Alloc,
@@ -465,3 +465,12 @@ func (s *Server) handleAdminResetPublicWorkspace(w http.ResponseWriter, r *http.
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
+
+func (s *Server) handleAdminResetTrialWorkspace(w http.ResponseWriter, r *http.Request, _ *models.UserAccount) {
+	if err := s.store.ResetTrialWorkspace(r.Context()); err != nil {
+		writeError(w, http.StatusBadRequest, "重置试用账号数据失败: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
