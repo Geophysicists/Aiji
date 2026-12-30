@@ -71,6 +71,22 @@ export interface SystemConfig {
   wxSecretSet: boolean;
 }
 
+export interface EncryptionStatus {
+  mode: 'server' | 'e2ee';
+  serverAtRest: string;
+  kdfSalt?: string;
+  kdfIterations?: number;
+  wrappedDekPass?: string;
+  wrappedDekRecovery?: string;
+  enabledAt?: number;
+  keyUpdatedAt?: number;
+  emailBound?: boolean;
+  email?: string;
+  canEnable?: boolean;
+  canEnableReason?: string;
+  smtpConfigured?: boolean;
+}
+
 export interface AdminOverviewPayload {
   runtime: {
     version: string;
@@ -82,6 +98,7 @@ export interface AdminOverviewPayload {
     dbEngine: string;
     smtpReady: boolean;
     wechatReady: boolean;
+    encryptionAtRest?: string;
   };
   users: {
     total: number;
@@ -89,6 +106,7 @@ export interface AdminOverviewPayload {
     disabled: number;
     emailVerified: number;
     superAdmins: number;
+    e2eeUsers?: number;
   };
   media: {
     fileCount: number;
@@ -123,6 +141,7 @@ export interface SyncPushPayload {
   settings?: WorkbenchSettings;
   exchangeRates?: Record<CurrencyCode, number>;
   wallLayouts?: Record<string, WallLayoutConfig>;
+  e2eeSettings?: string;
   goods?: GoodsItem[];
   goodsUsage?: GoodsUsageRecord[];
   goodsCategories?: GoodsCategory[];
@@ -241,10 +260,58 @@ export const aijiApi = {
       body: JSON.stringify(payload),
     }),
 
-  bootstrap: () => apiFetch<PersistedBundle & { serverTime: number }>('/api/v1/bootstrap'),
+  getEncryptionStatus: () => apiFetch<EncryptionStatus>('/api/v1/auth/encryption'),
 
-  replaceBundle: (bundle: PersistedBundle) =>
-    apiFetch<PersistedBundle & { serverTime: number }>('/api/v1/bundle', {
+  enableE2EE: (payload: {
+    kdfSalt: string;
+    kdfIterations: number;
+    wrappedDekPass: string;
+    wrappedDekRecovery: string;
+    authProof: string;
+    recoveryKeyForEmail?: string;
+    bundle: unknown;
+  }) =>
+    apiFetch<{
+      ok: boolean;
+      emailSent: boolean;
+      emailError?: string;
+      maskedEmail?: string;
+      encryption: EncryptionStatus;
+      bundle: PersistedBundle & { serverTime: number; e2eeSettings?: string };
+    }>('/api/v1/auth/encryption/enable-e2ee', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateE2EEKeys: (payload: {
+    authProof: string;
+    wrappedDekPass: string;
+    viaRecovery?: boolean;
+  }) =>
+    apiFetch<{
+      ok: boolean;
+      emailSent: boolean;
+      encryption: EncryptionStatus;
+    }>('/api/v1/auth/encryption/update-e2ee-keys', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  disableE2EE: (payload: { authProof: string; bundle: PersistedBundle }) =>
+    apiFetch<{
+      ok: boolean;
+      encryption: EncryptionStatus;
+      bundle: PersistedBundle & { serverTime: number };
+    }>('/api/v1/auth/encryption/disable-e2ee', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  bootstrap: () =>
+    apiFetch<PersistedBundle & { serverTime: number; e2eeSettings?: string }>('/api/v1/bootstrap'),
+
+  replaceBundle: (bundle: unknown) =>
+    apiFetch<PersistedBundle & { serverTime: number; e2eeSettings?: string }>('/api/v1/bundle', {
       method: 'PUT',
       body: JSON.stringify(bundle),
     }),

@@ -154,4 +154,3 @@ func VerifyAdminSetupToken(dataDir, envToken, candidate string) bool {
 func ClearAdminSetupToken(dataDir string) {
 	_ = os.Remove(AdminSetupTokenPath(dataDir))
 }
-

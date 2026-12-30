@@ -16,6 +16,7 @@ import (
 	"github.com/Geophysicists/Aiji/internal/api"
 	"github.com/Geophysicists/Aiji/internal/auth"
 	"github.com/Geophysicists/Aiji/internal/db"
+	"github.com/Geophysicists/Aiji/internal/seal"
 )
 
 //go:embed all:dist
@@ -47,6 +48,13 @@ func main() {
 	}
 	defer store.Close()
 
+	dataCipher, err := seal.LoadOrCreate(dataDir, os.Getenv("DATA_ENCRYPTION_KEY"))
+	if err != nil {
+		log.Fatalf("[aiji] failed to initialize AES-256-GCM data encryption key: %v", err)
+	}
+	store.SetCipher(dataCipher)
+	log.Printf("[aiji] server at-rest encryption active (AES-256-GCM, key_source=%s)", dataCipher.Source)
+
 	if err := store.EnsureDefaultUser(context.Background()); err != nil {
 		log.Fatalf("[aiji] failed to initialize default workspace: %v", err)
 	}
@@ -55,6 +63,12 @@ func main() {
 		if tErr := store.EnsureTrialUser(context.Background(), trialHash); tErr != nil {
 			log.Printf("[aiji] warning: failed to provision trial demo user: %v", tErr)
 		}
+	}
+
+	if migrated, mErr := store.MigrateEncryptAtRest(context.Background()); mErr != nil {
+		log.Printf("[aiji] warning: encryption-at-rest migration encountered error (sealed=%d): %v", migrated, mErr)
+	} else if migrated > 0 {
+		log.Printf("[aiji] migrated %d legacy plaintext database records to AES-256-GCM at-rest encryption", migrated)
 	}
 
 	// Optional Super Admin bootstrap via environment variables or one-time Setup Token

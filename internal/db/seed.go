@@ -142,7 +142,7 @@ func starterWealthSeed(now int64) ([]models.WealthAccount, []models.WealthRepaym
 			TotalPrincipal: 1200000, RemainingPrincipal: 1068500, RepaymentMethod: "equal_payment",
 			TotalPeriods: 360, PaidPeriods: 42, MonthlyPayment: 5288.50,
 			StartDate: daysOffsetISO(-1260), DueDay: i64Ptr(15), Status: "active", SortOrder: 4,
-			Remarks: "30 年期等额本息按揭，每月 15 日扣款，支持记录月供或提前还本并自动同步账本。",
+			Remarks:   "30 年期等额本息按揭，每月 15 日扣款，支持记录月供或提前还本并自动同步账本。",
 			CreatedAt: now - dayMs*600, UpdatedAt: now,
 		},
 	}
@@ -160,8 +160,8 @@ func starterWealthSeed(now int64) ([]models.WealthAccount, []models.WealthRepaym
 
 	syncedVal := models.ValueRecord{
 		ID: 508, BillType: "支出", Amount: 5288.50, Type: "repay", Category: models.RepaymentSyncCategory,
-		Tags: []string{"房贷按揭", "自动同步"},
-		Note: "[财富账户自动同步] 首套住房商业按揭贷款 · 本金 ¥2305.60 + 利息 ¥2982.90",
+		Tags:       []string{"房贷按揭", "自动同步"},
+		Note:       "[财富账户自动同步] 首套住房商业按揭贷款 · 本金 ¥2305.60 + 利息 ¥2982.90",
 		IsAutoSync: true, SyncSourceType: "loan_repayment", SyncAccountID: i64Ptr(904), SyncRepaymentID: i64Ptr(951),
 		CreatedAt: now - dayMs*7, UpdatedAt: now - dayMs*7,
 	}
@@ -212,7 +212,7 @@ func BuildStarterSeedBundle() models.PersistedBundle {
 				IconName: "basic_1.png", CategoryID: 1, Tags: []string{"生产力", "桌面主力", "高频"},
 				Surcharges: []models.MoneyItemEntry{{ID: "s1", Name: "AppleCare+ 延保", Amount: 1999, Date: daysOffsetISO(-418), Note: "三年官方保障"}},
 				Incomes:    []models.MoneyItemEntry{{ID: "i1", Name: "独立开发稿费回血", Amount: 3200, Date: daysOffsetISO(-120), Note: "副业产出抵扣"}},
-				UseCount: i64Ptr(385), Favorite: true, Remarks: "M系列芯片 32G+1T，每天写代码与设计的核心生产力设备。", SortOrder: 1,
+				UseCount:   i64Ptr(385), Favorite: true, Remarks: "M系列芯片 32G+1T，每天写代码与设计的核心生产力设备。", SortOrder: 1,
 			},
 			{
 				ID: 102, Name: "Sony WH-1000XM5 降噪耳机", Price: 1980, Currency: "CNY", ExchangeRateToCny: 1,
@@ -240,7 +240,7 @@ func BuildStarterSeedBundle() models.PersistedBundle {
 				PurchaseDate: daysOffsetISO(-190), PaybackTargetDaily: f64Ptr(1200), WarrantyDate: strPtr(daysOffsetISO(175)),
 				IconName: "digital_8.png", CategoryID: 1, Tags: []string{"摄影", "随身", "海淘"},
 				Surcharges: []models.MoneyItemEntry{{ID: "s2", Name: "原装电池与指柄", Amount: 11000, Date: daysOffsetISO(-188)}},
-				Incomes: []models.MoneyItemEntry{}, UseCount: i64Ptr(46), Favorite: true,
+				Incomes:    []models.MoneyItemEntry{}, UseCount: i64Ptr(46), Favorite: true,
 				Remarks: "东京旅行购入，原币日元记录并锁定购入汇率 0.0485。", SortOrder: 5,
 			},
 			{

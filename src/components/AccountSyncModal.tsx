@@ -45,6 +45,8 @@ export const AccountSyncModal: React.FC<Props> = ({
     changeUserPassword,
     logoutAccount,
     triggerManualSync,
+    encryptionStatus,
+    openEncryptionModal,
   } = useWorkbench();
 
   const [mode, setMode] = useState<'login' | 'register' | 'forgot'>(initialMode);
@@ -483,16 +485,31 @@ export const AccountSyncModal: React.FC<Props> = ({
                     </button>
                   )
                 ) : (
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => {
-                      setShowPwdForm((v) => !v);
-                      setShowBindEmailForm(false);
-                    }}
-                  >
-                    <KeyRound size={14} /> 修改密码
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        onClose?.();
+                        openEncryptionModal('overview');
+                      }}
+                    >
+                      <ShieldCheck size={14} />{' '}
+                      {encryptionStatus.mode === 'e2ee'
+                        ? '加密安全中心（方案二 E2EE）'
+                        : '数据加密方案（默认方案一）'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        setShowPwdForm((v) => !v);
+                        setShowBindEmailForm(false);
+                      }}
+                    >
+                      <KeyRound size={14} /> 修改登录密码
+                    </button>
+                  </>
                 )}
                 <button
                   type="button"

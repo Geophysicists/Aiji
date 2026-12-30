@@ -41,6 +41,13 @@ import { GoodsEditorModal } from './components/GoodsEditorAndModals';
 import { AccountSyncModal } from './components/AccountSyncModal';
 import { AdminConsolePage } from './components/AdminConsolePage';
 import { GuestEditPromptModal } from './components/GuestEditPromptModal';
+import {
+  E2EEDrillModal,
+  E2EERecoveryKitModal,
+  E2EERedMarqueeBar,
+  E2EEUnlockGate,
+  EncryptionSecurityModal,
+} from './components/EncryptionSecurityModal';
 
 type PrimarySection =
   | 'goods'
@@ -75,6 +82,9 @@ const WorkbenchShell: React.FC = () => {
     currentUser,
     isAuthenticated,
     requireLoginGate,
+    encryptionStatus,
+    e2eeLocked,
+    openEncryptionModal,
     reloadSession,
     updateSettings,
     createBackupDownload,
@@ -120,7 +130,15 @@ const WorkbenchShell: React.FC = () => {
   // Global Cmd/Ctrl + K shortcut
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (inAdminRoute || requireLoginGate || isBootstrapping || Boolean(bootstrapError)) return;
+      if (
+        inAdminRoute ||
+        requireLoginGate ||
+        e2eeLocked ||
+        isBootstrapping ||
+        Boolean(bootstrapError)
+      ) {
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setShowQuickAdd((v) => !v);
@@ -128,7 +146,7 @@ const WorkbenchShell: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [inAdminRoute, requireLoginGate, isBootstrapping, bootstrapError]);
+  }, [inAdminRoute, requireLoginGate, e2eeLocked, isBootstrapping, bootstrapError]);
 
   if (inAdminRoute) {
     return (
@@ -220,6 +238,22 @@ const WorkbenchShell: React.FC = () => {
     return (
       <>
         <AccountSyncModal standalone onOpenAdmin={openAdminPage} />
+        <div className="toast-container">
+          {toasts.map((t) => (
+            <div key={t.id} className={`toast-pill ${t.type}`}>
+              {t.text}
+            </div>
+          ))}
+        </div>
+      </>
+    );
+  }
+
+  if (isAuthenticated && encryptionStatus.mode === 'e2ee' && e2eeLocked) {
+    return (
+      <>
+        <E2EEUnlockGate />
+        <E2EERecoveryKitModal />
         <div className="toast-container">
           {toasts.map((t) => (
             <div key={t.id} className={`toast-pill ${t.type}`}>
@@ -624,6 +658,8 @@ const WorkbenchShell: React.FC = () => {
 
       {/* Main Workbench Area */}
       <div className="workbench-main">
+        <E2EERedMarqueeBar />
+
         <header className="workbench-topbar">
           <div className="topbar-title-group">
             <button
@@ -639,6 +675,31 @@ const WorkbenchShell: React.FC = () => {
           </div>
 
           <div className="topbar-actions">
+            {isAuthenticated && (
+              <button
+                id="btn-encryption-security"
+                type="button"
+                className="btn btn-sm"
+                style={
+                  encryptionStatus.mode === 'e2ee'
+                    ? {
+                        borderColor: 'rgba(220, 38, 38, 0.45)',
+                        background: 'rgba(220, 38, 38, 0.08)',
+                        color: '#dc2626',
+                        fontWeight: 650,
+                      }
+                    : undefined
+                }
+                onClick={() => openEncryptionModal('overview')}
+                title="数据加密方案与零知识安全中心（方案一 / 方案二并存自选）"
+              >
+                <ShieldCheck
+                  size={14}
+                  color={encryptionStatus.mode === 'e2ee' ? '#dc2626' : 'var(--color-gui)'}
+                />
+                <span>{encryptionStatus.mode === 'e2ee' ? '方案二 E2EE' : '方案一加密'}</span>
+              </button>
+            )}
             <button
               id="btn-account-sync"
               type="button"
@@ -893,6 +954,10 @@ const WorkbenchShell: React.FC = () => {
           onOpenAdmin={openAdminPage}
         />
       )}
+
+      <EncryptionSecurityModal />
+      <E2EERecoveryKitModal />
+      <E2EEDrillModal />
 
       <GuestEditPromptModal
         onOpenRegister={() => {

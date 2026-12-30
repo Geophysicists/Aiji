@@ -15,6 +15,7 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
@@ -69,6 +70,8 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
     goodsCategories,
     reminders,
     backupSnapshots,
+    encryptionStatus,
+    openEncryptionModal,
     updateSettings,
     updateExchangeRate,
     refreshLiveExchangeRates,
@@ -710,9 +713,49 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
 
       {/* 4. DATA BACKUP & RESTORE (.aiji / .json / Sync Code) */}
       {tab === 'backup' && (
-        <div className="split-2col">
-          <div className="surface-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <h3 style={{ margin: 0, fontSize: 16 }}>创建离线备份与跨设备同步码</h3>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div
+            className="surface-card"
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 12,
+              border:
+                encryptionStatus.mode === 'e2ee'
+                  ? '1.5px solid rgba(220, 38, 38, 0.45)'
+                  : '1px solid var(--border-subtle)',
+            }}
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxWidth: 680 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 15 }}>
+                <ShieldCheck
+                  size={17}
+                  color={encryptionStatus.mode === 'e2ee' ? '#dc2626' : 'var(--color-gui)'}
+                />
+                <span>
+                  数据落盘加密方案：{encryptionStatus.mode === 'e2ee' ? '方案二 · 零知识端到端加密' : '方案一 · 服务端透明落盘加密（默认）'}
+                </span>
+              </div>
+              <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+                {encryptionStatus.mode === 'e2ee'
+                  ? '当前全部账本均在浏览器本地加密后入库，服务器无法解密。可在此修改独立加密主密码、用应急恢复密钥重设主密码、调整防遗忘定期核验周期，或切回方案一。'
+                  : '默认所有用户自动享受方案一服务端高强度落盘加密；你也可以按需升级开启方案二（独立加密主密码 + 应急恢复密钥零知识端到端加密）。'}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => openEncryptionModal('overview')}
+            >
+              <ShieldCheck size={14} /> 打开加密安全中心
+            </button>
+          </div>
+
+          <div className="split-2col">
+            <div className="surface-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <h3 style={{ margin: 0, fontSize: 16 }}>创建离线备份与跨设备同步码</h3>
             <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
               备份将打包当前时刻的完整工作台快照（含物品、使用历史、订阅、账单、价值账本、冷静池、时间与情绪记录及置物墙布置），同时自动在服务端生成跨设备云端同步码。
             </p>
@@ -886,6 +929,7 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
                 <Trash2 size={13} /> 清空全部数据从零开始
               </button>
             </div>
+          </div>
           </div>
         </div>
       )}

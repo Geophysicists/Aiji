@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Geophysicists/Aiji/internal/models"
+	"github.com/Geophysicists/Aiji/internal/seal"
 	"github.com/google/uuid"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	_ "modernc.org/sqlite"
@@ -21,6 +22,7 @@ import (
 type Store struct {
 	db     *sql.DB
 	driver string // "sqlite" or "postgres"
+	cipher *seal.Cipher
 }
 
 func OpenStore(driver, dsn string) (*Store, error) {
@@ -505,6 +507,28 @@ func (s *Store) migrate(ctx context.Context) error {
 	}
 	_, _ = s.db.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);`)
 
+	// v2.4.0 dual-mode encryption: sealed payload column on every business table + E2EE envelope metadata on users
+	for tbl := range scrubClauses {
+		if err := s.addColumnIfNotExists(ctx, tbl, "enc_payload", "TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
+	e2eeCols := [][2]string{
+		{"encryption_mode", "TEXT NOT NULL DEFAULT 'server'"},
+		{"e2ee_kdf_salt", "TEXT NOT NULL DEFAULT ''"},
+		{"e2ee_kdf_iterations", "BIGINT NOT NULL DEFAULT 0"},
+		{"e2ee_wrapped_dek_pass", "TEXT NOT NULL DEFAULT ''"},
+		{"e2ee_wrapped_dek_recovery", "TEXT NOT NULL DEFAULT ''"},
+		{"e2ee_auth_hash", "TEXT NOT NULL DEFAULT ''"},
+		{"e2ee_enabled_at", "BIGINT NOT NULL DEFAULT 0"},
+		{"e2ee_key_updated_at", "BIGINT NOT NULL DEFAULT 0"},
+	}
+	for _, col := range e2eeCols {
+		if err := s.addColumnIfNotExists(ctx, "users", col[0], col[1]); err != nil {
+			return err
+		}
+	}
+
 	return nil
 }
 
@@ -766,12 +790,16 @@ func (s *Store) ReplaceFullBundle(ctx context.Context, userID string, b models.P
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := s.replaceFullBundleTx(ctx, tx, userID, b, time.Now().UnixMilli()); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
 
-	now := time.Now().UnixMilli()
-
+func (s *Store) replaceFullBundleTx(ctx context.Context, tx *sql.Tx, userID string, b models.PersistedBundle, now int64) error {
 	// Soft-delete all existing rows for userID so multi-end delta clients also observe removed items
 	for _, sqlTable := range allowedDeletionTables {
-		q := fmt.Sprintf(`UPDATE %s SET deleted_at = ?, updated_at = ? WHERE user_id = ? AND deleted_at = 0`, sqlTable)
+		q := fmt.Sprintf(`UPDATE %s SET deleted_at = ?, updated_at = ?, enc_payload = '' WHERE user_id = ? AND deleted_at = 0`, sqlTable)
 		if _, err := tx.ExecContext(ctx, s.Rebind(q), now, now, userID); err != nil {
 			return err
 		}
@@ -781,6 +809,7 @@ func (s *Store) ReplaceFullBundle(ctx context.Context, userID string, b models.P
 		Settings:                 b.Settings,
 		ExchangeRates:            b.ExchangeRates,
 		WallLayouts:              b.WallLayouts,
+		E2EESettings:             b.E2EESettings,
 		Goods:                    b.Goods,
 		GoodsUsage:               b.GoodsUsage,
 		GoodsCategories:          b.GoodsCategories,
@@ -796,43 +825,67 @@ func (s *Store) ReplaceFullBundle(ctx context.Context, userID string, b models.P
 		TimeSlices:               b.TimeSlices,
 		SeedItems:                b.SeedItems,
 	}
-
-	if err := s.applyPushTx(ctx, tx, userID, pushReq, now+1); err != nil {
-		return err
+	if s.encryptionModeTx(ctx, tx, userID) == EncryptionModeE2EE {
+		pushReq.Settings, pushReq.ExchangeRates, pushReq.WallLayouts = nil, nil, nil
 	}
-	return tx.Commit()
+	return s.applyPushTx(ctx, tx, userID, pushReq, now+1)
 }
 
 func (s *Store) applyPushTx(ctx context.Context, tx *sql.Tx, userID string, req models.SyncPushRequest, now int64) error {
-	// 1. Settings / ExchangeRates / WallLayouts
-	if req.Settings != nil || req.ExchangeRates != nil || req.WallLayouts != nil {
+	mode := s.encryptionModeTx(ctx, tx, userID)
+
+	// 1. Settings / ExchangeRates / WallLayouts (sealed with server key, or opaque E2EE blob)
+	if req.Settings != nil || req.ExchangeRates != nil || req.WallLayouts != nil || req.E2EESettings != "" {
 		var curSet, curRates, curWalls string
-		err := tx.QueryRowContext(
-			ctx,
-			s.Rebind(`SELECT settings_json, exchange_rates_json, wall_layouts_json FROM user_settings WHERE user_id = ?`),
-			userID,
-		).Scan(&curSet, &curRates, &curWalls)
-		if errors.Is(err, sql.ErrNoRows) {
-			curSet, curRates, curWalls = "{}", "{}", "{}"
-		} else if err != nil {
-			return err
-		}
-		if req.Settings != nil {
-			if raw, e := json.Marshal(req.Settings); e == nil {
-				curSet = string(raw)
+		if mode == EncryptionModeE2EE {
+			if !seal.IsE2EE(req.E2EESettings) || req.Settings != nil || req.ExchangeRates != nil || req.WallLayouts != nil {
+				return ErrPlaintextInE2EE
 			}
-		}
-		if req.ExchangeRates != nil {
-			if raw, e := json.Marshal(req.ExchangeRates); e == nil {
-				curRates = string(raw)
+			curSet, curRates, curWalls = req.E2EESettings, "{}", "{}"
+		} else {
+			if req.E2EESettings != "" {
+				return ErrCipherInServer
 			}
-		}
-		if req.WallLayouts != nil {
-			if raw, e := json.Marshal(req.WallLayouts); e == nil {
-				curWalls = string(raw)
+			err := tx.QueryRowContext(
+				ctx,
+				s.Rebind(`SELECT settings_json, exchange_rates_json, wall_layouts_json FROM user_settings WHERE user_id = ?`),
+				userID,
+			).Scan(&curSet, &curRates, &curWalls)
+			if errors.Is(err, sql.ErrNoRows) {
+				curSet, curRates, curWalls = "{}", "{}", "{}"
+			} else if err != nil {
+				return err
 			}
+			if seal.IsE2EE(curSet) {
+				curSet, curRates, curWalls = "{}", "{}", "{}"
+			}
+			if curSet, err = s.openString(curSet); err != nil {
+				return err
+			}
+			if curRates, err = s.openString(curRates); err != nil {
+				return err
+			}
+			if curWalls, err = s.openString(curWalls); err != nil {
+				return err
+			}
+			if req.Settings != nil {
+				if raw, e := json.Marshal(req.Settings); e == nil {
+					curSet = string(raw)
+				}
+			}
+			if req.ExchangeRates != nil {
+				if raw, e := json.Marshal(req.ExchangeRates); e == nil {
+					curRates = string(raw)
+				}
+			}
+			if req.WallLayouts != nil {
+				if raw, e := json.Marshal(req.WallLayouts); e == nil {
+					curWalls = string(raw)
+				}
+			}
+			curSet, curRates, curWalls = s.sealString(curSet), s.sealString(curRates), s.sealString(curWalls)
 		}
-		_, err = tx.ExecContext(
+		_, err := tx.ExecContext(
 			ctx,
 			s.Rebind(`INSERT INTO user_settings (user_id, settings_json, exchange_rates_json, wall_layouts_json, updated_at, version)
 				VALUES (?, ?, ?, ?, ?, 1)
@@ -903,6 +956,9 @@ func (s *Store) applyPushTx(ctx context.Context, tx *sql.Tx, userID string, req 
 		if err != nil {
 			return err
 		}
+		if err := s.sealRow(ctx, tx, "t_goods", userID, g.ID, g, g.E2EE, mode); err != nil {
+			return err
+		}
 	}
 
 	// 3. Goods Usage
@@ -931,6 +987,9 @@ func (s *Store) applyPushTx(ctx context.Context, tx *sql.Tx, userID string, req 
 		if err != nil {
 			return err
 		}
+		if err := s.sealRow(ctx, tx, "t_goods_usage", userID, u.ID, u, u.E2EE, mode); err != nil {
+			return err
+		}
 	}
 
 	// 4. Goods Categories
@@ -954,6 +1013,9 @@ func (s *Store) applyPushTx(ctx context.Context, tx *sql.Tx, userID string, req 
 			userID, c.ID, ensureSyncID(c.SyncID, "cat", c.ID), c.Title, c.SortOrder, c.Status, c.IconName, ts,
 		)
 		if err != nil {
+			return err
+		}
+		if err := s.sealRow(ctx, tx, "t_category", userID, c.ID, c, c.E2EE, mode); err != nil {
 			return err
 		}
 	}
@@ -1005,6 +1067,9 @@ func (s *Store) applyPushTx(ctx context.Context, tx *sql.Tx, userID string, req 
 		if err != nil {
 			return err
 		}
+		if err := s.sealRow(ctx, tx, "t_subscription", userID, sub.ID, sub, sub.E2EE, mode); err != nil {
+			return err
+		}
 	}
 
 	// 6. Subscription Categories
@@ -1027,6 +1092,9 @@ func (s *Store) applyPushTx(ctx context.Context, tx *sql.Tx, userID string, req 
 			userID, sc.ID, ensureSyncID(sc.SyncID, "scat", sc.ID), sc.Title, sc.SortOrder, sc.Status, ts,
 		)
 		if err != nil {
+			return err
+		}
+		if err := s.sealRow(ctx, tx, "t_subscription_category", userID, sc.ID, sc, sc.E2EE, mode); err != nil {
 			return err
 		}
 	}
@@ -1060,6 +1128,9 @@ func (s *Store) applyPushTx(ctx context.Context, tx *sql.Tx, userID string, req 
 		if err != nil {
 			return err
 		}
+		if err := s.sealRow(ctx, tx, "t_subscription_payment", userID, p.ID, p, p.E2EE, mode); err != nil {
+			return err
+		}
 	}
 
 	// 8. Subscription Price History
@@ -1084,6 +1155,9 @@ func (s *Store) applyPushTx(ctx context.Context, tx *sql.Tx, userID string, req 
 			userID, h.ID, ensureSyncID(h.SyncID, "shist", h.ID), h.SubscriptionID, h.Amount, h.Currency, h.EffectiveDate, h.Remarks, h.CreatedAt, ts,
 		)
 		if err != nil {
+			return err
+		}
+		if err := s.sealRow(ctx, tx, "t_subscription_price_history", userID, h.ID, h, h.E2EE, mode); err != nil {
 			return err
 		}
 	}
@@ -1117,12 +1191,15 @@ func (s *Store) applyPushTx(ctx context.Context, tx *sql.Tx, userID string, req 
 		if err != nil {
 			return err
 		}
+		if err := s.sealRow(ctx, tx, "t_reminder_rule", userID, r.ID, r, r.E2EE, mode); err != nil {
+			return err
+		}
 	}
 
 	// 10. Value Records (with locked auto-sync repayment category enforcement)
 	for _, v := range req.ValueRecords {
 		catTrimmed := strings.TrimSpace(v.Category)
-		if !v.IsAutoSync && (catTrimmed == models.RepaymentSyncCategory || v.Type == "repay") {
+		if mode == EncryptionModeServer && !v.IsAutoSync && (catTrimmed == models.RepaymentSyncCategory || v.Type == "repay") {
 			return fmt.Errorf("「%s」为只读自动同步类目，不可手动录入或修改，请在「财富账户」中记录还款自动同步", models.RepaymentSyncCategory)
 		}
 		var existingAutoSync int
@@ -1172,6 +1249,9 @@ func (s *Store) applyPushTx(ctx context.Context, tx *sql.Tx, userID string, req 
 			v.CreatedAt, ts,
 		)
 		if err != nil {
+			return err
+		}
+		if err := s.sealRow(ctx, tx, "t_value_record", userID, v.ID, v, v.E2EE, mode); err != nil {
 			return err
 		}
 	}
@@ -1251,6 +1331,10 @@ func (s *Store) applyPushTx(ctx context.Context, tx *sql.Tx, userID string, req 
 		if err != nil {
 			return err
 		}
+		wa.Currency, wa.ExchangeRateToCny, wa.Status, wa.CreatedAt = cur, exRate, status, creAt
+		if err := s.sealRow(ctx, tx, "t_wealth_account", userID, wa.ID, wa, wa.E2EE, mode); err != nil {
+			return err
+		}
 	}
 
 	// 10c. Wealth Repayments
@@ -1301,6 +1385,10 @@ func (s *Store) applyPushTx(ctx context.Context, tx *sql.Tx, userID string, req 
 		if err != nil {
 			return err
 		}
+		wr.Currency, wr.ExchangeRateToCny, wr.CreatedAt = cur, exRate, creAt
+		if err := s.sealRow(ctx, tx, "t_wealth_repayment", userID, wr.ID, wr, wr.E2EE, mode); err != nil {
+			return err
+		}
 	}
 
 	// 11. Mood Logs
@@ -1327,6 +1415,9 @@ func (s *Store) applyPushTx(ctx context.Context, tx *sql.Tx, userID string, req 
 		if err != nil {
 			return err
 		}
+		if err := s.sealRow(ctx, tx, "t_mood_logs", userID, m.ID, m, m.E2EE, mode); err != nil {
+			return err
+		}
 	}
 
 	// 12. Time Slices
@@ -1351,6 +1442,9 @@ func (s *Store) applyPushTx(ctx context.Context, tx *sql.Tx, userID string, req 
 			userID, t.ID, ensureSyncID(t.SyncID, "time", t.ID), t.DurationMinutes, t.CreatedAt, t.CategoryType, mustJSON(t.Tags), t.Note, ts,
 		)
 		if err != nil {
+			return err
+		}
+		if err := s.sealRow(ctx, tx, "t_time_slices", userID, t.ID, t, t.E2EE, mode); err != nil {
 			return err
 		}
 	}
@@ -1390,6 +1484,9 @@ func (s *Store) applyPushTx(ctx context.Context, tx *sql.Tx, userID string, req 
 			sd.FinalizedAt, sd.SyncedGoodsID, sd.Note, ts,
 		)
 		if err != nil {
+			return err
+		}
+		if err := s.sealRow(ctx, tx, "t_seed_items", userID, sd.ID, sd, sd.E2EE, mode); err != nil {
 			return err
 		}
 	}
@@ -1481,9 +1578,20 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 		userID,
 	).Scan(&setRaw, &ratesRaw, &wallsRaw, &setUpd)
 	if err == nil && setUpd > sinceMs {
-		_ = json.Unmarshal([]byte(setRaw), &resp.Settings)
-		_ = json.Unmarshal([]byte(ratesRaw), &resp.ExchangeRates)
-		_ = json.Unmarshal([]byte(wallsRaw), &resp.WallLayouts)
+		if seal.IsE2EE(setRaw) {
+			resp.E2EESettings = setRaw
+		} else {
+			for _, pair := range []struct {
+				raw string
+				dst any
+			}{{setRaw, &resp.Settings}, {ratesRaw, &resp.ExchangeRates}, {wallsRaw, &resp.WallLayouts}} {
+				plain, oerr := s.openString(pair.raw)
+				if oerr != nil {
+					return nil, oerr
+				}
+				_ = json.Unmarshal([]byte(plain), pair.dst)
+			}
+		}
 	}
 
 	// 2. Goods
@@ -1492,7 +1600,7 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 			daily_avg_price, payback_target_daily, expected_retirement_date, retirement_date,
 			resale_price, warranty_date, icon_name, category_id, tags_json, surcharges_json,
 			incomes_json, use_count, use_total, favorite, remarks, sort_order, delete_date,
-			updated_at, deleted_at
+			updated_at, deleted_at, enc_payload
 		FROM t_goods WHERE user_id = ? AND updated_at > ? ORDER BY sort_order ASC, id DESC`), userID, sinceMs)
 	if err != nil {
 		return nil, err
@@ -1503,12 +1611,13 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 		var tagsStr, surStr, incStr string
 		var fav int
 		var delAt int64
+		var enc string
 		if err := gRows.Scan(
 			&g.ID, &g.SyncID, &g.Name, &g.Price, &g.Currency, &g.ExchangeRateToCny, &g.PurchaseDate,
 			&g.DailyAvgPrice, &g.PaybackTargetDaily, &g.ExpectedRetirementDate, &g.RetirementDate,
 			&g.ResalePrice, &g.WarrantyDate, &g.IconName, &g.CategoryID, &tagsStr, &surStr,
 			&incStr, &g.UseCount, &g.UseTotal, &fav, &g.Remarks, &g.SortOrder, &g.DeleteDate,
-			&g.UpdatedAt, &delAt,
+			&g.UpdatedAt, &delAt, &enc,
 		); err != nil {
 			return nil, err
 		}
@@ -1525,12 +1634,19 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 		g.Tags = nonNilSlice(g.Tags)
 		g.Surcharges = nonNilSlice(g.Surcharges)
 		g.Incomes = nonNilSlice(g.Incomes)
+		if upd := g.UpdatedAt; true {
+			e2, oerr := s.openRow(enc, &g)
+			if oerr != nil {
+				return nil, oerr
+			}
+			g.UpdatedAt, g.E2EE = upd, e2
+		}
 		resp.Goods = append(resp.Goods, g)
 	}
 
 	// 3. Goods Usage
 	uRows, err := s.db.QueryContext(ctx, s.Rebind(`
-		SELECT id, sync_id, goods_id, delta, occurred_at, created_at, undone_at, archived, note, updated_at, deleted_at
+		SELECT id, sync_id, goods_id, delta, occurred_at, created_at, undone_at, archived, note, updated_at, deleted_at, enc_payload
 		FROM t_goods_usage WHERE user_id = ? AND updated_at > ? ORDER BY occurred_at DESC, id DESC`), userID, sinceMs)
 	if err != nil {
 		return nil, err
@@ -1540,7 +1656,8 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 		var u models.GoodsUsageRecord
 		var arch int
 		var delAt int64
-		if err := uRows.Scan(&u.ID, &u.SyncID, &u.GoodsID, &u.Delta, &u.OccurredAt, &u.CreatedAt, &u.UndoneAt, &arch, &u.Note, &u.UpdatedAt, &delAt); err != nil {
+		var enc string
+		if err := uRows.Scan(&u.ID, &u.SyncID, &u.GoodsID, &u.Delta, &u.OccurredAt, &u.CreatedAt, &u.UndoneAt, &arch, &u.Note, &u.UpdatedAt, &delAt, &enc); err != nil {
 			return nil, err
 		}
 		if delAt > 0 {
@@ -1550,12 +1667,19 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 			continue
 		}
 		u.Archived = intToBool(arch)
+		if upd := u.UpdatedAt; true {
+			e2, oerr := s.openRow(enc, &u)
+			if oerr != nil {
+				return nil, oerr
+			}
+			u.UpdatedAt, u.E2EE = upd, e2
+		}
 		resp.GoodsUsage = append(resp.GoodsUsage, u)
 	}
 
 	// 4. Goods Categories
 	cRows, err := s.db.QueryContext(ctx, s.Rebind(`
-		SELECT id, sync_id, title, sort_order, status, icon_name, updated_at, deleted_at
+		SELECT id, sync_id, title, sort_order, status, icon_name, updated_at, deleted_at, enc_payload
 		FROM t_category WHERE user_id = ? AND updated_at > ? ORDER BY sort_order ASC, id ASC`), userID, sinceMs)
 	if err != nil {
 		return nil, err
@@ -1564,7 +1688,8 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 	for cRows.Next() {
 		var c models.GoodsCategory
 		var delAt int64
-		if err := cRows.Scan(&c.ID, &c.SyncID, &c.Title, &c.SortOrder, &c.Status, &c.IconName, &c.UpdatedAt, &delAt); err != nil {
+		var enc string
+		if err := cRows.Scan(&c.ID, &c.SyncID, &c.Title, &c.SortOrder, &c.Status, &c.IconName, &c.UpdatedAt, &delAt, &enc); err != nil {
 			return nil, err
 		}
 		if delAt > 0 {
@@ -1572,6 +1697,13 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 				resp.Deletions = append(resp.Deletions, models.DeletedRecord{Table: "goodsCategories", ID: c.ID})
 			}
 			continue
+		}
+		if upd := c.UpdatedAt; true {
+			e2, oerr := s.openRow(enc, &c)
+			if oerr != nil {
+				return nil, oerr
+			}
+			c.UpdatedAt, c.E2EE = upd, e2
 		}
 		resp.GoodsCategories = append(resp.GoodsCategories, c)
 	}
@@ -1581,7 +1713,7 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 		SELECT id, sync_id, name, icon_name, billing_amount, currency, cycle_unit, cycle_count,
 			start_date, trial_end_date, next_billing_date, auto_renew, status, initial_total,
 			initial_total_locked, initial_total_date, category, remarks, created_at, updated_at,
-			delete_date, deleted_at
+			delete_date, deleted_at, enc_payload
 		FROM t_subscription WHERE user_id = ? AND updated_at > ? ORDER BY id DESC`), userID, sinceMs)
 	if err != nil {
 		return nil, err
@@ -1591,11 +1723,12 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 		var sub models.SubscriptionItem
 		var ar, locked int
 		var delAt int64
+		var enc string
 		if err := sRows.Scan(
 			&sub.ID, &sub.SyncID, &sub.Name, &sub.IconName, &sub.BillingAmount, &sub.Currency,
 			&sub.CycleUnit, &sub.CycleCount, &sub.StartDate, &sub.TrialEndDate, &sub.NextBillingDate,
 			&ar, &sub.Status, &sub.InitialTotal, &locked, &sub.InitialTotalDate, &sub.Category,
-			&sub.Remarks, &sub.CreatedAt, &sub.UpdatedAt, &sub.DeleteDate, &delAt,
+			&sub.Remarks, &sub.CreatedAt, &sub.UpdatedAt, &sub.DeleteDate, &delAt, &enc,
 		); err != nil {
 			return nil, err
 		}
@@ -1607,12 +1740,19 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 		}
 		sub.AutoRenew = intToBool(ar)
 		sub.InitialTotalLocked = intToBool(locked)
+		if upd := sub.UpdatedAt; true {
+			e2, oerr := s.openRow(enc, &sub)
+			if oerr != nil {
+				return nil, oerr
+			}
+			sub.UpdatedAt, sub.E2EE = upd, e2
+		}
 		resp.Subscriptions = append(resp.Subscriptions, sub)
 	}
 
 	// 6. Subscription Categories
 	scRows, err := s.db.QueryContext(ctx, s.Rebind(`
-		SELECT id, sync_id, title, sort_order, status, updated_at, deleted_at
+		SELECT id, sync_id, title, sort_order, status, updated_at, deleted_at, enc_payload
 		FROM t_subscription_category WHERE user_id = ? AND updated_at > ? ORDER BY sort_order ASC, id ASC`), userID, sinceMs)
 	if err != nil {
 		return nil, err
@@ -1621,7 +1761,8 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 	for scRows.Next() {
 		var sc models.SubscriptionCategory
 		var delAt int64
-		if err := scRows.Scan(&sc.ID, &sc.SyncID, &sc.Title, &sc.SortOrder, &sc.Status, &sc.UpdatedAt, &delAt); err != nil {
+		var enc string
+		if err := scRows.Scan(&sc.ID, &sc.SyncID, &sc.Title, &sc.SortOrder, &sc.Status, &sc.UpdatedAt, &delAt, &enc); err != nil {
 			return nil, err
 		}
 		if delAt > 0 {
@@ -1630,12 +1771,19 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 			}
 			continue
 		}
+		if upd := sc.UpdatedAt; true {
+			e2, oerr := s.openRow(enc, &sc)
+			if oerr != nil {
+				return nil, oerr
+			}
+			sc.UpdatedAt, sc.E2EE = upd, e2
+		}
 		resp.SubscriptionCategories = append(resp.SubscriptionCategories, sc)
 	}
 
 	// 7. Subscription Payments
 	spRows, err := s.db.QueryContext(ctx, s.Rebind(`
-		SELECT id, sync_id, subscription_id, billing_date, amount, currency, type, payment_status, source, occurrence_key, remarks, created_at, updated_at, deleted_at
+		SELECT id, sync_id, subscription_id, billing_date, amount, currency, type, payment_status, source, occurrence_key, remarks, created_at, updated_at, deleted_at, enc_payload
 		FROM t_subscription_payment WHERE user_id = ? AND updated_at > ? ORDER BY billing_date DESC, id DESC`), userID, sinceMs)
 	if err != nil {
 		return nil, err
@@ -1644,7 +1792,8 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 	for spRows.Next() {
 		var p models.SubscriptionPayment
 		var delAt int64
-		if err := spRows.Scan(&p.ID, &p.SyncID, &p.SubscriptionID, &p.BillingDate, &p.Amount, &p.Currency, &p.Type, &p.PaymentStatus, &p.Source, &p.OccurrenceKey, &p.Remarks, &p.CreatedAt, &p.UpdatedAt, &delAt); err != nil {
+		var enc string
+		if err := spRows.Scan(&p.ID, &p.SyncID, &p.SubscriptionID, &p.BillingDate, &p.Amount, &p.Currency, &p.Type, &p.PaymentStatus, &p.Source, &p.OccurrenceKey, &p.Remarks, &p.CreatedAt, &p.UpdatedAt, &delAt, &enc); err != nil {
 			return nil, err
 		}
 		if delAt > 0 {
@@ -1653,12 +1802,19 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 			}
 			continue
 		}
+		if upd := p.UpdatedAt; true {
+			e2, oerr := s.openRow(enc, &p)
+			if oerr != nil {
+				return nil, oerr
+			}
+			p.UpdatedAt, p.E2EE = upd, e2
+		}
 		resp.SubscriptionPayments = append(resp.SubscriptionPayments, p)
 	}
 
 	// 8. Subscription Price History
 	shRows, err := s.db.QueryContext(ctx, s.Rebind(`
-		SELECT id, sync_id, subscription_id, amount, currency, effective_date, remarks, created_at, updated_at, deleted_at
+		SELECT id, sync_id, subscription_id, amount, currency, effective_date, remarks, created_at, updated_at, deleted_at, enc_payload
 		FROM t_subscription_price_history WHERE user_id = ? AND updated_at > ? ORDER BY effective_date DESC, id DESC`), userID, sinceMs)
 	if err != nil {
 		return nil, err
@@ -1667,7 +1823,8 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 	for shRows.Next() {
 		var h models.SubscriptionPriceHistory
 		var delAt int64
-		if err := shRows.Scan(&h.ID, &h.SyncID, &h.SubscriptionID, &h.Amount, &h.Currency, &h.EffectiveDate, &h.Remarks, &h.CreatedAt, &h.UpdatedAt, &delAt); err != nil {
+		var enc string
+		if err := shRows.Scan(&h.ID, &h.SyncID, &h.SubscriptionID, &h.Amount, &h.Currency, &h.EffectiveDate, &h.Remarks, &h.CreatedAt, &h.UpdatedAt, &delAt, &enc); err != nil {
 			return nil, err
 		}
 		if delAt > 0 {
@@ -1676,12 +1833,19 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 			}
 			continue
 		}
+		if upd := h.UpdatedAt; true {
+			e2, oerr := s.openRow(enc, &h)
+			if oerr != nil {
+				return nil, oerr
+			}
+			h.UpdatedAt, h.E2EE = upd, e2
+		}
 		resp.SubscriptionPriceHistory = append(resp.SubscriptionPriceHistory, h)
 	}
 
 	// 9. Reminders
 	rRows, err := s.db.QueryContext(ctx, s.Rebind(`
-		SELECT id, sync_id, source_type, source_id, event_type, enabled, days_before, reminder_time, last_scheduled_at, created_at, updated_at, deleted_at
+		SELECT id, sync_id, source_type, source_id, event_type, enabled, days_before, reminder_time, last_scheduled_at, created_at, updated_at, deleted_at, enc_payload
 		FROM t_reminder_rule WHERE user_id = ? AND updated_at > ? ORDER BY id DESC`), userID, sinceMs)
 	if err != nil {
 		return nil, err
@@ -1691,7 +1855,8 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 		var r models.ReminderRule
 		var en int
 		var delAt int64
-		if err := rRows.Scan(&r.ID, &r.SyncID, &r.SourceType, &r.SourceID, &r.EventType, &en, &r.DaysBefore, &r.ReminderTime, &r.LastScheduledAt, &r.CreatedAt, &r.UpdatedAt, &delAt); err != nil {
+		var enc string
+		if err := rRows.Scan(&r.ID, &r.SyncID, &r.SourceType, &r.SourceID, &r.EventType, &en, &r.DaysBefore, &r.ReminderTime, &r.LastScheduledAt, &r.CreatedAt, &r.UpdatedAt, &delAt, &enc); err != nil {
 			return nil, err
 		}
 		if delAt > 0 {
@@ -1701,6 +1866,13 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 			continue
 		}
 		r.Enabled = intToBool(en)
+		if upd := r.UpdatedAt; true {
+			e2, oerr := s.openRow(enc, &r)
+			if oerr != nil {
+				return nil, oerr
+			}
+			r.UpdatedAt, r.E2EE = upd, e2
+		}
 		resp.Reminders = append(resp.Reminders, r)
 	}
 
@@ -1708,7 +1880,7 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 	vRows, err := s.db.QueryContext(ctx, s.Rebind(`
 		SELECT id, sync_id, bill_type, amount, type, category, tags_json, note, image_path,
 			is_auto_sync, sync_source_type, sync_account_id, sync_repayment_id,
-			created_at, updated_at, deleted_at
+			created_at, updated_at, deleted_at, enc_payload
 		FROM t_value_record WHERE user_id = ? AND updated_at > ? ORDER BY created_at DESC, id DESC`), userID, sinceMs)
 	if err != nil {
 		return nil, err
@@ -1719,10 +1891,11 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 		var tagsStr string
 		var autoSync int
 		var delAt int64
+		var enc string
 		if err := vRows.Scan(
 			&v.ID, &v.SyncID, &v.BillType, &v.Amount, &v.Type, &v.Category, &tagsStr, &v.Note, &v.ImagePath,
 			&autoSync, &v.SyncSourceType, &v.SyncAccountID, &v.SyncRepaymentID,
-			&v.CreatedAt, &v.UpdatedAt, &delAt,
+			&v.CreatedAt, &v.UpdatedAt, &delAt, &enc,
 		); err != nil {
 			return nil, err
 		}
@@ -1735,6 +1908,13 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 		v.IsAutoSync = intToBool(autoSync)
 		_ = json.Unmarshal([]byte(tagsStr), &v.Tags)
 		v.Tags = nonNilSlice(v.Tags)
+		if upd := v.UpdatedAt; true {
+			e2, oerr := s.openRow(enc, &v)
+			if oerr != nil {
+				return nil, oerr
+			}
+			v.UpdatedAt, v.E2EE = upd, e2
+		}
 		resp.ValueRecords = append(resp.ValueRecords, v)
 	}
 
@@ -1744,7 +1924,7 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 			currency, exchange_rate_to_cny, principal, current_value, annual_rate, maturity_date,
 			credit_limit, used_balance, statement_day, total_principal, remaining_principal,
 			repayment_method, total_periods, paid_periods, monthly_payment, start_date, due_day,
-			status, sort_order, remarks, created_at, updated_at, delete_date, deleted_at
+			status, sort_order, remarks, created_at, updated_at, delete_date, deleted_at, enc_payload
 		FROM t_wealth_account WHERE user_id = ? AND updated_at > ? ORDER BY sort_order ASC, id ASC`), userID, sinceMs)
 	if err != nil {
 		return nil, err
@@ -1753,12 +1933,13 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 	for waRows.Next() {
 		var wa models.WealthAccount
 		var delAt int64
+		var enc string
 		if err := waRows.Scan(
 			&wa.ID, &wa.SyncID, &wa.Kind, &wa.Subtype, &wa.Name, &wa.Institution, &wa.Code, &wa.IconName,
 			&wa.Currency, &wa.ExchangeRateToCny, &wa.Principal, &wa.CurrentValue, &wa.AnnualRate, &wa.MaturityDate,
 			&wa.CreditLimit, &wa.UsedBalance, &wa.StatementDay, &wa.TotalPrincipal, &wa.RemainingPrincipal,
 			&wa.RepaymentMethod, &wa.TotalPeriods, &wa.PaidPeriods, &wa.MonthlyPayment, &wa.StartDate, &wa.DueDay,
-			&wa.Status, &wa.SortOrder, &wa.Remarks, &wa.CreatedAt, &wa.UpdatedAt, &wa.DeleteDate, &delAt,
+			&wa.Status, &wa.SortOrder, &wa.Remarks, &wa.CreatedAt, &wa.UpdatedAt, &wa.DeleteDate, &delAt, &enc,
 		); err != nil {
 			return nil, err
 		}
@@ -1768,6 +1949,13 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 			}
 			continue
 		}
+		if upd := wa.UpdatedAt; true {
+			e2, oerr := s.openRow(enc, &wa)
+			if oerr != nil {
+				return nil, oerr
+			}
+			wa.UpdatedAt, wa.E2EE = upd, e2
+		}
 		resp.WealthAccounts = append(resp.WealthAccounts, wa)
 	}
 
@@ -1775,7 +1963,7 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 	wrRows, err := s.db.QueryContext(ctx, s.Rebind(`
 		SELECT id, sync_id, account_id, account_kind, account_name, amount, principal_part, interest_part,
 			currency, exchange_rate_to_cny, occurred_date, is_prepayment, linked_value_record_id,
-			note, created_at, updated_at, deleted_at
+			note, created_at, updated_at, deleted_at, enc_payload
 		FROM t_wealth_repayment WHERE user_id = ? AND updated_at > ? ORDER BY occurred_date DESC, id DESC`), userID, sinceMs)
 	if err != nil {
 		return nil, err
@@ -1785,11 +1973,12 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 		var wr models.WealthRepaymentRecord
 		var prepay int
 		var delAt int64
+		var enc string
 		if err := wrRows.Scan(
 			&wr.ID, &wr.SyncID, &wr.AccountID, &wr.AccountKind, &wr.AccountName,
 			&wr.Amount, &wr.PrincipalPart, &wr.InterestPart,
 			&wr.Currency, &wr.ExchangeRateToCny, &wr.OccurredDate, &prepay, &wr.LinkedValueRecordID,
-			&wr.Note, &wr.CreatedAt, &wr.UpdatedAt, &delAt,
+			&wr.Note, &wr.CreatedAt, &wr.UpdatedAt, &delAt, &enc,
 		); err != nil {
 			return nil, err
 		}
@@ -1800,12 +1989,19 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 			continue
 		}
 		wr.IsPrepayment = intToBool(prepay)
+		if upd := wr.UpdatedAt; true {
+			e2, oerr := s.openRow(enc, &wr)
+			if oerr != nil {
+				return nil, oerr
+			}
+			wr.UpdatedAt, wr.E2EE = upd, e2
+		}
 		resp.WealthRepayments = append(resp.WealthRepayments, wr)
 	}
 
 	// 11. Mood Logs
 	mRows, err := s.db.QueryContext(ctx, s.Rebind(`
-		SELECT id, sync_id, emoji, content, created_at, type, is_shredded, updated_at, deleted_at
+		SELECT id, sync_id, emoji, content, created_at, type, is_shredded, updated_at, deleted_at, enc_payload
 		FROM t_mood_logs WHERE user_id = ? AND updated_at > ? ORDER BY created_at DESC, id DESC`), userID, sinceMs)
 	if err != nil {
 		return nil, err
@@ -1815,7 +2011,8 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 		var m models.MoodLog
 		var shred int
 		var delAt int64
-		if err := mRows.Scan(&m.ID, &m.SyncID, &m.Emoji, &m.Content, &m.CreatedAt, &m.Type, &shred, &m.UpdatedAt, &delAt); err != nil {
+		var enc string
+		if err := mRows.Scan(&m.ID, &m.SyncID, &m.Emoji, &m.Content, &m.CreatedAt, &m.Type, &shred, &m.UpdatedAt, &delAt, &enc); err != nil {
 			return nil, err
 		}
 		if delAt > 0 {
@@ -1825,12 +2022,19 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 			continue
 		}
 		m.IsShredded = intToBool(shred)
+		if upd := m.UpdatedAt; true {
+			e2, oerr := s.openRow(enc, &m)
+			if oerr != nil {
+				return nil, oerr
+			}
+			m.UpdatedAt, m.E2EE = upd, e2
+		}
 		resp.MoodLogs = append(resp.MoodLogs, m)
 	}
 
 	// 12. Time Slices
 	tRows, err := s.db.QueryContext(ctx, s.Rebind(`
-		SELECT id, sync_id, duration_minutes, created_at, category_type, tags_json, note, updated_at, deleted_at
+		SELECT id, sync_id, duration_minutes, created_at, category_type, tags_json, note, updated_at, deleted_at, enc_payload
 		FROM t_time_slices WHERE user_id = ? AND updated_at > ? ORDER BY created_at DESC, id DESC`), userID, sinceMs)
 	if err != nil {
 		return nil, err
@@ -1840,7 +2044,8 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 		var t models.TimeSlice
 		var tagsStr string
 		var delAt int64
-		if err := tRows.Scan(&t.ID, &t.SyncID, &t.DurationMinutes, &t.CreatedAt, &t.CategoryType, &tagsStr, &t.Note, &t.UpdatedAt, &delAt); err != nil {
+		var enc string
+		if err := tRows.Scan(&t.ID, &t.SyncID, &t.DurationMinutes, &t.CreatedAt, &t.CategoryType, &tagsStr, &t.Note, &t.UpdatedAt, &delAt, &enc); err != nil {
 			return nil, err
 		}
 		if delAt > 0 {
@@ -1851,6 +2056,13 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 		}
 		_ = json.Unmarshal([]byte(tagsStr), &t.Tags)
 		t.Tags = nonNilSlice(t.Tags)
+		if upd := t.UpdatedAt; true {
+			e2, oerr := s.openRow(enc, &t)
+			if oerr != nil {
+				return nil, oerr
+			}
+			t.UpdatedAt, t.E2EE = upd, e2
+		}
 		resp.TimeSlices = append(resp.TimeSlices, t)
 	}
 
@@ -1858,7 +2070,7 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 	sdRows, err := s.db.QueryContext(ctx, s.Rebind(`
 		SELECT id, sync_id, title, price, image_path, item_url, channel, reason_tags_json,
 			created_at, status, cooling_at, duration_hours, trigger_reason, finalized_at,
-			synced_goods_id, note, updated_at, deleted_at
+			synced_goods_id, note, updated_at, deleted_at, enc_payload
 		FROM t_seed_items WHERE user_id = ? AND updated_at > ? ORDER BY created_at DESC, id DESC`), userID, sinceMs)
 	if err != nil {
 		return nil, err
@@ -1868,10 +2080,11 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 		var sd models.SeedCoolingItem
 		var rStr string
 		var delAt int64
+		var enc string
 		if err := sdRows.Scan(
 			&sd.ID, &sd.SyncID, &sd.Title, &sd.Price, &sd.ImagePath, &sd.ItemURL, &sd.Channel,
 			&rStr, &sd.CreatedAt, &sd.Status, &sd.CoolingAt, &sd.DurationHours, &sd.TriggerReason,
-			&sd.FinalizedAt, &sd.SyncedGoodsID, &sd.Note, &sd.UpdatedAt, &delAt,
+			&sd.FinalizedAt, &sd.SyncedGoodsID, &sd.Note, &sd.UpdatedAt, &delAt, &enc,
 		); err != nil {
 			return nil, err
 		}
@@ -1883,9 +2096,17 @@ func (s *Store) PullDelta(ctx context.Context, userID string, sinceMs int64) (*m
 		}
 		_ = json.Unmarshal([]byte(rStr), &sd.ReasonTags)
 		sd.ReasonTags = nonNilSlice(sd.ReasonTags)
+		if upd := sd.UpdatedAt; true {
+			e2, oerr := s.openRow(enc, &sd)
+			if oerr != nil {
+				return nil, oerr
+			}
+			sd.UpdatedAt, sd.E2EE = upd, e2
+		}
 		resp.SeedItems = append(resp.SeedItems, sd)
 	}
 
+	sortPullResponse(resp)
 	return resp, nil
 }
 
@@ -1898,7 +2119,7 @@ func (s *Store) SaveSyncCode(ctx context.Context, syncCode, userID, name, bundle
 		s.Rebind(`INSERT INTO t_sync_codes (sync_code, user_id, name, bundle_json, item_count, size_bytes, created_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (sync_code) DO UPDATE SET bundle_json = EXCLUDED.bundle_json, created_at = EXCLUDED.created_at`),
-		syncCode, userID, name, bundleJSON, itemCount, sizeBytes, now,
+		syncCode, userID, name, s.sealString(bundleJSON), itemCount, sizeBytes, now,
 	)
 	return err
 }
@@ -1910,7 +2131,10 @@ func (s *Store) GetSyncCodeBundle(ctx context.Context, syncCode string) (string,
 		s.Rebind(`SELECT bundle_json FROM t_sync_codes WHERE sync_code = ?`),
 		syncCode,
 	).Scan(&raw)
-	return raw, err
+	if err != nil {
+		return "", err
+	}
+	return s.openString(raw)
 }
 
 func (s *Store) listBackupSnapshots(ctx context.Context, userID string) ([]models.BackupSnapshotRecord, error) {

@@ -72,7 +72,9 @@ func (s *Store) GetSystemConfigRaw(ctx context.Context, envWxAppID, envWxSecret 
 		cfg.SmtpUser = strings.TrimSpace(v)
 	}
 	if v, ok := kv["smtp_pass"]; ok {
-		cfg.SmtpPass = v
+		if dec, err := s.openString(v); err == nil {
+			cfg.SmtpPass = dec
+		}
 	}
 	if v, ok := kv["smtp_from"]; ok {
 		cfg.SmtpFrom = strings.TrimSpace(v)
@@ -90,7 +92,9 @@ func (s *Store) GetSystemConfigRaw(ctx context.Context, envWxAppID, envWxSecret 
 		cfg.WxAppID = strings.TrimSpace(v)
 	}
 	if v, ok := kv["wx_secret"]; ok && v != "" {
-		cfg.WxSecret = v
+		if dec, err := s.openString(v); err == nil {
+			cfg.WxSecret = dec
+		}
 	}
 
 	cfg.SmtpPassSet = cfg.SmtpPass != ""
@@ -147,13 +151,13 @@ func (s *Store) UpdateSystemConfig(ctx context.Context, next models.SystemConfig
 		{"smtp_host", strings.TrimSpace(next.SmtpHost)},
 		{"smtp_port", strconv.Itoa(port)},
 		{"smtp_user", strings.TrimSpace(next.SmtpUser)},
-		{"smtp_pass", smtpPass},
+		{"smtp_pass", s.sealString(smtpPass)},
 		{"smtp_from", strings.TrimSpace(next.SmtpFrom)},
 		{"smtp_from_name", strings.TrimSpace(next.SmtpFromName)},
 		{"smtp_reply_to", strings.TrimSpace(next.SmtpReplyTo)},
 		{"smtp_ssl_mode", sslMode},
 		{"wx_appid", strings.TrimSpace(next.WxAppID)},
-		{"wx_secret", wxSecret},
+		{"wx_secret", s.sealString(wxSecret)},
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -585,9 +589,9 @@ type TableStatItem struct {
 
 func (s *Store) GetAdminTableStats(ctx context.Context) ([]TableStatItem, error) {
 	specs := []struct {
-		tbl      string
-		label    string
-		softDel  bool
+		tbl     string
+		label   string
+		softDel bool
 	}{
 		{"users", "注册用户账号", false},
 		{"t_goods", "物品资产记录", true},
@@ -735,4 +739,3 @@ func (s *Store) ResetTrialWorkspace(ctx context.Context) error {
 	}
 	return s.ReplaceFullBundle(ctx, trialID, starter)
 }
-

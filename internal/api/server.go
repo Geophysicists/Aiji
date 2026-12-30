@@ -79,6 +79,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/auth/change-password", s.handleChangePassword)
 	s.mux.HandleFunc("POST /api/v1/auth/wechat", s.handleWeChatLogin)
 	s.mux.HandleFunc("GET /api/v1/auth/me", s.handleMe)
+	s.mux.HandleFunc("GET /api/v1/auth/encryption", s.handleGetEncryptionStatus)
+	s.mux.HandleFunc("POST /api/v1/auth/encryption/enable-e2ee", s.handleEnableE2EE)
+	s.mux.HandleFunc("POST /api/v1/auth/encryption/update-e2ee-keys", s.handleUpdateE2EEKeys)
+	s.mux.HandleFunc("POST /api/v1/auth/encryption/disable-e2ee", s.handleDisableE2EE)
 
 	// Super Admin Console API (/admin)
 	s.mux.HandleFunc("GET /api/v1/admin/status", s.handleAdminStatus)
@@ -206,7 +210,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":     "ok",
 		"app":        "Ai 记 (Aiji)",
-		"version":    "2.3.3",
+		"version":    "2.4.0",
 		"serverTime": time.Now().UnixMilli(),
 	})
 }
@@ -632,10 +636,10 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	sysCfg, _ := s.store.GetSystemConfigRaw(r.Context(), s.cfg.WxAppID, s.cfg.WxSecret)
 	if s.cfg.RequireAuth || !sysCfg.AllowPublicWorkspace {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"authenticated":   false,
-			"requireLogin":    true,
-			"allowRegister":   sysCfg.AllowRegistration,
-			"emailVerify":     sysCfg.RequireEmailVerification,
+			"authenticated": false,
+			"requireLogin":  true,
+			"allowRegister": sysCfg.AllowRegistration,
+			"emailVerify":   sysCfg.RequireEmailVerification,
 		})
 		return
 	}
@@ -677,6 +681,10 @@ func (s *Server) handleReplaceBundle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.store.ReplaceFullBundle(r.Context(), uid, b); err != nil {
+		if strings.Contains(err.Error(), "加密") {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "写入数据库失败: "+err.Error())
 		return
 	}
@@ -692,6 +700,10 @@ func (s *Server) handleResetDemo(w http.ResponseWriter, r *http.Request) {
 	uid, err := s.requireWriteUserID(r)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	if s.store.GetEncryptionMode(r.Context(), uid) == db.EncryptionModeE2EE {
+		writeError(w, http.StatusConflict, "当前处于方案二（端到端加密），服务端无法直接写入示例数据，请先切回方案一后再重置")
 		return
 	}
 	if err := s.store.ReplaceFullBundle(r.Context(), uid, db.BuildStarterSeedBundle()); err != nil {
@@ -739,6 +751,10 @@ func (s *Server) handleSyncPush(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		if strings.Contains(err.Error(), "加密") {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "增量同步落库失败: "+err.Error())
 		return
 	}
@@ -752,6 +768,10 @@ func (s *Server) handleCreateSyncCode(w http.ResponseWriter, r *http.Request) {
 	uid, err := s.requireWriteUserID(r)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	if s.store.GetEncryptionMode(r.Context(), uid) == db.EncryptionModeE2EE {
+		writeError(w, http.StatusConflict, "端到端加密模式下不支持云端同步码，请使用本地备份文件")
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 32<<20)

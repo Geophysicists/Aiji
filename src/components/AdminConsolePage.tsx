@@ -852,15 +852,17 @@ export const AdminConsolePage: React.FC<Props> = ({ onBackToWorkbench, onSession
                     </div>
                     <div className="stat-value tabular">{overview.users.total}</div>
                     <div className="stat-sub">
-                      已验证邮箱 {overview.users.emailVerified} 人 · 超管 {overview.users.superAdmins} 人
+                      已验证邮箱 {overview.users.emailVerified} 人 · 方案二 E2EE{' '}
+                      {overview.users.e2eeUsers ?? 0} 人 · 超管 {overview.users.superAdmins} 人
                     </div>
                   </div>
 
                   <div className="stat-card">
                     <div className="stat-label">
-                      <span>数据库与运行状态</span>
+                      <span>数据库与加密状态</span>
                       <span className="badge badge-core">
-                        {overview.runtime.dbEngine.toUpperCase()}
+                        {overview.runtime.dbEngine.toUpperCase()} ·{' '}
+                        {overview.runtime.encryptionAtRest || 'AES-256-GCM'}
                       </span>
                     </div>
                     <div className="stat-value tabular">

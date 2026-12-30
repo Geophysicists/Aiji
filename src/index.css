@@ -1653,3 +1653,125 @@ button {
     padding: 20px 16px;
   }
 }
+
+/* ============================================================================
+ * E2EE SCHEME 2 PROMINENT RED SCROLLING MARQUEE BAR
+ * ============================================================================ */
+.e2ee-red-marquee-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  background: linear-gradient(90deg, #991b1b 0%, #dc2626 50%, #991b1b 100%);
+  color: #ffffff;
+  border-bottom: 1px solid #7f1d1d;
+  box-shadow: 0 2px 8px rgba(185, 28, 28, 0.22);
+  position: sticky;
+  top: 0;
+  z-index: 45;
+  overflow: hidden;
+}
+
+.e2ee-red-marquee-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(254, 240, 138, 0.45);
+  color: #fef08a;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.e2ee-red-marquee-viewport {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+}
+
+.e2ee-red-marquee-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 56px;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  color: #fffbeb;
+  will-change: transform;
+  animation: e2eeMarqueeScroll 30s linear infinite;
+}
+
+.e2ee-red-marquee-bar:hover .e2ee-red-marquee-track {
+  animation-play-state: paused;
+}
+
+@keyframes e2eeMarqueeScroll {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(calc(-50% - 28px));
+  }
+}
+
+.e2ee-red-marquee-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.e2ee-marquee-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.e2ee-marquee-btn:hover {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+.e2ee-marquee-btn.primary {
+  background: #fef08a;
+  border-color: #fde047;
+  color: #7f1d1d;
+}
+
+.e2ee-marquee-btn.primary:hover {
+  background: #fde047;
+}
+
+@media (max-width: 720px) {
+  .e2ee-red-marquee-bar {
+    flex-wrap: wrap;
+    padding: 6px 10px;
+    gap: 6px;
+  }
+
+  .e2ee-red-marquee-viewport {
+    order: 3;
+    flex: 1 1 100%;
+  }
+
+  .e2ee-red-marquee-actions {
+    margin-left: auto;
+  }
+}
+

@@ -44,10 +44,10 @@ func (s *Server) handleAdminStatus(w http.ResponseWriter, r *http.Request) {
 	user, authErr := s.resolveAuthenticatedUser(r)
 	if authErr == nil && user != nil {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"initialized":  initialized,
+			"initialized":   initialized,
 			"authenticated": true,
-			"isSuperAdmin": user.Role == "super_admin",
-			"user":         user,
+			"isSuperAdmin":  user.Role == "super_admin",
+			"user":          user,
 		})
 		return
 	}
@@ -170,15 +170,16 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request, _ *
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"runtime": map[string]any{
-			"version":       "2.3.3",
-			"goVersion":     runtime.Version(),
-			"goroutines":    runtime.NumGoroutine(),
-			"allocBytes":    mem.Alloc,
-			"sysBytes":      mem.Sys,
-			"uptimeSeconds": int64(time.Since(s.startedAt).Seconds()),
-			"dbEngine":      s.store.Driver(),
-			"smtpReady":     smtpCfg.IsConfigured(),
-			"wechatReady":   sysCfg.WxAppID != "" && sysCfg.WxSecret != "",
+			"version":          "2.4.0",
+			"goVersion":        runtime.Version(),
+			"goroutines":       runtime.NumGoroutine(),
+			"allocBytes":       mem.Alloc,
+			"sysBytes":         mem.Sys,
+			"uptimeSeconds":    int64(time.Since(s.startedAt).Seconds()),
+			"dbEngine":         s.store.Driver(),
+			"smtpReady":        smtpCfg.IsConfigured(),
+			"wechatReady":      sysCfg.WxAppID != "" && sysCfg.WxSecret != "",
+			"encryptionAtRest": "AES-256-GCM",
 		},
 		"users": map[string]any{
 			"total":         len(users),
@@ -186,6 +187,7 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request, _ *
 			"disabled":      disabledUsers,
 			"emailVerified": verifiedEmailUsers,
 			"superAdmins":   superAdminCount,
+			"e2eeUsers":     s.store.CountE2EEUsers(r.Context()),
 		},
 		"media": map[string]any{
 			"fileCount":   uploadFileCount,
@@ -473,4 +475,3 @@ func (s *Server) handleAdminResetTrialWorkspace(w http.ResponseWriter, r *http.R
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
-

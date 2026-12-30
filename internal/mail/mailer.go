@@ -184,6 +184,78 @@ func SendTestMail(cfg SMTPConfig, siteTitle, toEmail string) error {
 	return SendMailMessage(cfg, siteTitle, toEmail, subject, textBody, htmlBody)
 }
 
+func SendE2EERecoveryKeyMail(cfg SMTPConfig, siteTitle, toEmail, username, recoveryKey string) error {
+	if siteTitle == "" {
+		siteTitle = "Ai 记"
+	}
+	nowStr := time.Now().Format("2006-01-02 15:04:05")
+	subject := fmt.Sprintf("【%s】重要请妥善保存：端到端加密应急恢复密钥（仅发送一次）", siteTitle)
+	textBody := fmt.Sprintf(
+		"%s · 端到端加密（方案二）应急恢复密钥备份\n\n"+
+			"账号：%s\n生成时间：%s\n\n"+
+			"你已开启端到端零知识加密（方案二）。你的独立加密主密码从未上传至服务器，一旦遗忘，服务器管理员也无法为你解密或找回。\n\n"+
+			"以下是系统为你首次生成的唯一「应急恢复密钥」（服务器不会保存此密钥，仅通过本邮件投递一次）：\n\n"+
+			"%s\n\n"+
+			"【安全须知】\n"+
+			"1. 当你遗忘独立加密主密码时，可凭本「应急恢复密钥」无损重设新的独立加密主密码，数据不会丢失。\n"+
+			"2. 未来你修改独立加密主密码时，本应急恢复密钥依然长期有效，无需重新生成。\n"+
+			"3. 任何同时拥有你账号登录权限与本恢复密钥的人均可解密你的数据，请将本密钥妥善离线保存，并在备份后按需清理邮件。",
+		siteTitle, username, nowStr, recoveryKey,
+	)
+	htmlBody := fmt.Sprintf(`<!DOCTYPE html>
+<html lang="zh-CN">
+<body style="margin:0;padding:24px;background:#f6f5f2;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:#1f2328;">
+  <div style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:14px;padding:28px 26px;border:1px solid #e6e4df;">
+    <div style="display:inline-block;background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;margin-bottom:10px;">零知识端到端加密 · 仅此一份恢复凭证</div>
+    <div style="font-size:18px;font-weight:700;margin-bottom:6px;">%s · 应急恢复密钥备份</div>
+    <div style="font-size:12.5px;color:#666d76;margin-bottom:18px;">账号：%s &nbsp;|&nbsp; 开启时间：%s</div>
+    <p style="font-size:13.5px;line-height:1.65;margin:0 0 14px;color:#333942;">你已为当前账号开启<strong>方案二（端到端零知识加密）</strong>。你的独立加密主密码与本恢复密钥均不会保存在服务器数据库中。当你遗忘独立加密主密码时，这是唯一能够无损恢复并重设加密主密码的凭证：</p>
+    <div style="background:#18181b;border-radius:10px;padding:16px 14px;text-align:center;font-size:15px;font-weight:700;letter-spacing:1.2px;color:#fef08a;margin-bottom:18px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;word-break:break-all;">%s</div>
+    <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:12px 14px;font-size:12.5px;color:#92400e;line-height:1.65;">
+      <div><strong>1. 长期有效：</strong>后续修改独立加密主密码时，本应急恢复密钥保持不变、持续有效。</div>
+      <div><strong>2. 零知识不可逆：</strong>若同时遗忘「独立加密主密码」与本「应急恢复密钥」，任何人均无法恢复加密数据。</div>
+      <div><strong>3. 妥善保管：</strong>持有账号登录权限 + 本恢复密钥即可解密数据，建议抄写或存入密码管理器。</div>
+    </div>
+  </div>
+</body>
+</html>`, siteTitle, username, nowStr, recoveryKey)
+
+	return SendMailMessage(cfg, siteTitle, toEmail, subject, textBody, htmlBody)
+}
+
+func SendE2EEPasswordChangedMail(cfg SMTPConfig, siteTitle, toEmail, username string, viaRecovery bool) error {
+	if siteTitle == "" {
+		siteTitle = "Ai 记"
+	}
+	nowStr := time.Now().Format("2006-01-02 15:04:05")
+	methodLabel := "通过验证原独立加密主密码修改"
+	if viaRecovery {
+		methodLabel = "通过应急恢复密钥重置"
+	}
+	subject := fmt.Sprintf("【%s】安全提醒：你的端到端独立加密主密码已更新", siteTitle)
+	textBody := fmt.Sprintf(
+		"%s · 安全提醒\n\n账号：%s\n操作时间：%s\n变更方式：%s\n\n"+
+			"你的端到端加密（方案二）「独立加密主密码」已完成更新。请务必牢记新设置的独立加密主密码（服务器不保存该密码），你首次开启时收到的「应急恢复密钥」依然有效。\n如非本人操作，请立即检查账号登录安全。",
+		siteTitle, username, nowStr, methodLabel,
+	)
+	htmlBody := fmt.Sprintf(`<!DOCTYPE html>
+<html lang="zh-CN">
+<body style="margin:0;padding:24px;background:#f6f5f2;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC',sans-serif;color:#1f2328;">
+  <div style="max-width:500px;margin:0 auto;background:#ffffff;border-radius:14px;padding:26px;border:1px solid #e6e4df;">
+    <h3 style="margin:0 0 10px;font-size:17px;">%s · 独立加密主密码已更新</h3>
+    <p style="font-size:13.5px;line-height:1.65;color:#444a52;margin:0 0 14px;">你的账号端到端加密「独立加密主密码」已变更，服务器未存储新密码明文，请务必妥善保存新密码。首次开启方案二时生成的<strong>应急恢复密钥</strong>保持不变、依然有效。</p>
+    <div style="background:#f6f5f2;border-radius:8px;padding:10px 12px;font-size:12.5px;color:#555c66;line-height:1.65;">
+      <div><strong>账号：</strong>%s</div>
+      <div><strong>变更方式：</strong>%s</div>
+      <div><strong>变更时间：</strong>%s</div>
+    </div>
+  </div>
+</body>
+</html>`, siteTitle, username, methodLabel, nowStr)
+
+	return SendMailMessage(cfg, siteTitle, toEmail, subject, textBody, htmlBody)
+}
+
 func wrapBase64Lines(raw []byte) string {
 	encoded := base64.StdEncoding.EncodeToString(raw)
 	var b strings.Builder

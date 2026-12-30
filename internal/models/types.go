@@ -11,6 +11,7 @@ type MoneyItemEntry struct {
 type GoodsItem struct {
 	ID                     int64            `json:"id"`
 	SyncID                 string           `json:"syncId,omitempty"`
+	E2EE                   string           `json:"e2ee,omitempty"`
 	Name                   string           `json:"name"`
 	Price                  float64          `json:"price"`
 	Currency               string           `json:"currency"`
@@ -39,6 +40,7 @@ type GoodsItem struct {
 type GoodsUsageRecord struct {
 	ID         int64  `json:"id"`
 	SyncID     string `json:"syncId,omitempty"`
+	E2EE       string `json:"e2ee,omitempty"`
 	GoodsID    int64  `json:"goodsId"`
 	Delta      int64  `json:"delta"`
 	OccurredAt int64  `json:"occurredAt"`
@@ -52,6 +54,7 @@ type GoodsUsageRecord struct {
 type GoodsCategory struct {
 	ID        int64  `json:"id"`
 	SyncID    string `json:"syncId,omitempty"`
+	E2EE      string `json:"e2ee,omitempty"`
 	Title     string `json:"title"`
 	SortOrder int64  `json:"sortOrder"`
 	Status    int64  `json:"status"`
@@ -62,6 +65,7 @@ type GoodsCategory struct {
 type SubscriptionItem struct {
 	ID                 int64   `json:"id"`
 	SyncID             string  `json:"syncId,omitempty"`
+	E2EE               string  `json:"e2ee,omitempty"`
 	Name               string  `json:"name"`
 	IconName           string  `json:"iconName"`
 	BillingAmount      float64 `json:"billingAmount"`
@@ -86,6 +90,7 @@ type SubscriptionItem struct {
 type SubscriptionCategory struct {
 	ID        int64  `json:"id"`
 	SyncID    string `json:"syncId,omitempty"`
+	E2EE      string `json:"e2ee,omitempty"`
 	Title     string `json:"title"`
 	SortOrder int64  `json:"sortOrder"`
 	Status    int64  `json:"status"`
@@ -95,6 +100,7 @@ type SubscriptionCategory struct {
 type SubscriptionPayment struct {
 	ID             int64   `json:"id"`
 	SyncID         string  `json:"syncId,omitempty"`
+	E2EE           string  `json:"e2ee,omitempty"`
 	SubscriptionID int64   `json:"subscriptionId"`
 	BillingDate    string  `json:"billingDate"`
 	Amount         float64 `json:"amount"`
@@ -111,6 +117,7 @@ type SubscriptionPayment struct {
 type SubscriptionPriceHistory struct {
 	ID             int64   `json:"id"`
 	SyncID         string  `json:"syncId,omitempty"`
+	E2EE           string  `json:"e2ee,omitempty"`
 	SubscriptionID int64   `json:"subscriptionId"`
 	Amount         float64 `json:"amount"`
 	Currency       string  `json:"currency"`
@@ -123,6 +130,7 @@ type SubscriptionPriceHistory struct {
 type ReminderRule struct {
 	ID              int64  `json:"id"`
 	SyncID          string `json:"syncId,omitempty"`
+	E2EE            string `json:"e2ee,omitempty"`
 	SourceType      string `json:"sourceType"`
 	SourceID        int64  `json:"sourceId"`
 	EventType       string `json:"eventType"`
@@ -139,6 +147,7 @@ const RepaymentSyncCategory = "还贷与信用还款"
 type ValueRecord struct {
 	ID              int64    `json:"id"`
 	SyncID          string   `json:"syncId,omitempty"`
+	E2EE            string   `json:"e2ee,omitempty"`
 	BillType        string   `json:"billType"`
 	Amount          float64  `json:"amount"`
 	Type            string   `json:"type"`
@@ -157,6 +166,7 @@ type ValueRecord struct {
 type WealthAccount struct {
 	ID                 int64   `json:"id"`
 	SyncID             string  `json:"syncId,omitempty"`
+	E2EE               string  `json:"e2ee,omitempty"`
 	Kind               string  `json:"kind"` // "investment" | "credit" | "loan"
 	Subtype            string  `json:"subtype"`
 	Name               string  `json:"name"`
@@ -191,6 +201,7 @@ type WealthAccount struct {
 type WealthRepaymentRecord struct {
 	ID                  int64   `json:"id"`
 	SyncID              string  `json:"syncId,omitempty"`
+	E2EE                string  `json:"e2ee,omitempty"`
 	AccountID           int64   `json:"accountId"`
 	AccountKind         string  `json:"accountKind"` // "credit" | "loan"
 	AccountName         string  `json:"accountName"`
@@ -210,6 +221,7 @@ type WealthRepaymentRecord struct {
 type MoodLog struct {
 	ID         int64  `json:"id"`
 	SyncID     string `json:"syncId,omitempty"`
+	E2EE       string `json:"e2ee,omitempty"`
 	Emoji      string `json:"emoji"`
 	Content    string `json:"content"`
 	CreatedAt  int64  `json:"createdAt"`
@@ -221,6 +233,7 @@ type MoodLog struct {
 type TimeSlice struct {
 	ID              int64    `json:"id"`
 	SyncID          string   `json:"syncId,omitempty"`
+	E2EE            string   `json:"e2ee,omitempty"`
 	DurationMinutes int64    `json:"durationMinutes"`
 	CreatedAt       int64    `json:"createdAt"`
 	CategoryType    string   `json:"categoryType"`
@@ -232,6 +245,7 @@ type TimeSlice struct {
 type SeedCoolingItem struct {
 	ID            int64    `json:"id"`
 	SyncID        string   `json:"syncId,omitempty"`
+	E2EE          string   `json:"e2ee,omitempty"`
 	Title         string   `json:"title"`
 	Price         float64  `json:"price"`
 	ImagePath     string   `json:"imagePath,omitempty"`
@@ -259,29 +273,30 @@ type BackupSnapshotRecord struct {
 }
 
 type PersistedBundle struct {
-	Version                  int                       `json:"version"`
-	AppName                  string                    `json:"appName"`
-	ExportedAt               int64                     `json:"exportedAt"`
-	Settings                 map[string]any            `json:"settings"`
-	ExchangeRates            map[string]float64        `json:"exchangeRates"`
-	Goods                    []GoodsItem               `json:"goods"`
-	GoodsUsage               []GoodsUsageRecord        `json:"goodsUsage"`
-	GoodsCategories          []GoodsCategory           `json:"goodsCategories"`
-	Subscriptions            []SubscriptionItem        `json:"subscriptions"`
-	SubscriptionCategories   []SubscriptionCategory    `json:"subscriptionCategories"`
-	SubscriptionPayments     []SubscriptionPayment     `json:"subscriptionPayments"`
+	Version                  int                        `json:"version"`
+	AppName                  string                     `json:"appName"`
+	ExportedAt               int64                      `json:"exportedAt"`
+	Settings                 map[string]any             `json:"settings"`
+	ExchangeRates            map[string]float64         `json:"exchangeRates"`
+	Goods                    []GoodsItem                `json:"goods"`
+	GoodsUsage               []GoodsUsageRecord         `json:"goodsUsage"`
+	GoodsCategories          []GoodsCategory            `json:"goodsCategories"`
+	Subscriptions            []SubscriptionItem         `json:"subscriptions"`
+	SubscriptionCategories   []SubscriptionCategory     `json:"subscriptionCategories"`
+	SubscriptionPayments     []SubscriptionPayment      `json:"subscriptionPayments"`
 	SubscriptionPriceHistory []SubscriptionPriceHistory `json:"subscriptionPriceHistory"`
-	Reminders                []ReminderRule            `json:"reminders"`
-	ValueRecords             []ValueRecord             `json:"valueRecords"`
-	WealthAccounts           []WealthAccount           `json:"wealthAccounts"`
-	WealthRepayments         []WealthRepaymentRecord   `json:"wealthRepayments"`
-	MoodLogs                 []MoodLog                 `json:"moodLogs"`
-	TimeSlices               []TimeSlice               `json:"timeSlices"`
-	SeedItems                []SeedCoolingItem         `json:"seedItems"`
-	WallLayouts              map[string]any            `json:"wallLayouts"`
-	BackupSnapshots          []BackupSnapshotRecord    `json:"backupSnapshots"`
-	ServerTime               int64                     `json:"serverTime,omitempty"`
-	Engine                   string                    `json:"engine,omitempty"`
+	Reminders                []ReminderRule             `json:"reminders"`
+	ValueRecords             []ValueRecord              `json:"valueRecords"`
+	WealthAccounts           []WealthAccount            `json:"wealthAccounts"`
+	WealthRepayments         []WealthRepaymentRecord    `json:"wealthRepayments"`
+	MoodLogs                 []MoodLog                  `json:"moodLogs"`
+	TimeSlices               []TimeSlice                `json:"timeSlices"`
+	SeedItems                []SeedCoolingItem          `json:"seedItems"`
+	WallLayouts              map[string]any             `json:"wallLayouts"`
+	E2EESettings             string                     `json:"e2eeSettings,omitempty"`
+	BackupSnapshots          []BackupSnapshotRecord     `json:"backupSnapshots"`
+	ServerTime               int64                      `json:"serverTime,omitempty"`
+	Engine                   string                     `json:"engine,omitempty"`
 }
 
 type DeletedRecord struct {
@@ -294,6 +309,7 @@ type SyncPushRequest struct {
 	Settings                 map[string]any             `json:"settings,omitempty"`
 	ExchangeRates            map[string]float64         `json:"exchangeRates,omitempty"`
 	WallLayouts              map[string]any             `json:"wallLayouts,omitempty"`
+	E2EESettings             string                     `json:"e2eeSettings,omitempty"`
 	Goods                    []GoodsItem                `json:"goods,omitempty"`
 	GoodsUsage               []GoodsUsageRecord         `json:"goodsUsage,omitempty"`
 	GoodsCategories          []GoodsCategory            `json:"goodsCategories,omitempty"`
@@ -317,6 +333,7 @@ type SyncPullResponse struct {
 	Settings                 map[string]any             `json:"settings,omitempty"`
 	ExchangeRates            map[string]float64         `json:"exchangeRates,omitempty"`
 	WallLayouts              map[string]any             `json:"wallLayouts,omitempty"`
+	E2EESettings             string                     `json:"e2eeSettings,omitempty"`
 	Goods                    []GoodsItem                `json:"goods,omitempty"`
 	GoodsUsage               []GoodsUsageRecord         `json:"goodsUsage,omitempty"`
 	GoodsCategories          []GoodsCategory            `json:"goodsCategories,omitempty"`
@@ -385,3 +402,16 @@ type PublicAuthConfig struct {
 	TrialPassword            string `json:"trialPassword,omitempty"`
 }
 
+// EncryptionStatus describes a user's storage encryption scheme.
+// Scheme 1 ("server"): transparent server-side AES-256-GCM at rest (default for everyone).
+// Scheme 2 ("e2ee"): zero-knowledge end-to-end encryption using envelope keys (DEK wrapped by KEKs).
+type EncryptionStatus struct {
+	Mode               string `json:"mode"`
+	ServerAtRest       string `json:"serverAtRest"`
+	KdfSalt            string `json:"kdfSalt,omitempty"`
+	KdfIterations      int64  `json:"kdfIterations,omitempty"`
+	WrappedDekPass     string `json:"wrappedDekPass,omitempty"`
+	WrappedDekRecovery string `json:"wrappedDekRecovery,omitempty"`
+	EnabledAt          int64  `json:"enabledAt,omitempty"`
+	KeyUpdatedAt       int64  `json:"keyUpdatedAt,omitempty"`
+}

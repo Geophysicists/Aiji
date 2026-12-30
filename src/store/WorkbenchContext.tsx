@@ -37,6 +37,7 @@ import {
 } from '../utils/calculators';
 import {
   aijiApi,
+  EncryptionStatus,
   getAuthToken,
   PublicAuthConfig,
   setAuthToken,
@@ -44,14 +45,82 @@ import {
   SyncPushPayload,
   UserAccount,
 } from '../services/apiClient';
+import {
+  buildSessionMaterial,
+  DEFAULT_KDF_ITERATIONS,
+  deriveKEK,
+  E2EESessionMaterial,
+  generateRawDEK,
+  generateRecoveryKey,
+  generateSaltBase64,
+  hasE2EECipherInPayload,
+  normalizeRecoveryKey,
+  openPulledPayload,
+  sealFullBundle,
+  sealPushPayload,
+  sortBundleCollections,
+  unwrapDEK,
+  wrapDEK,
+} from '../utils/e2eeCrypto';
 
 const LEGACY_STORAGE_KEY = 'aiji_workbench_v2';
 const LEGACY_SYNC_PREFIX = 'aiji_sync_';
 const PRIVACY_HIDE_KEY = 'aiji_amounts_hidden_v1';
+const DRILL_STORAGE_PREFIX = 'aiji_e2ee_drill_';
+
+export type DrillIntervalHours = 2 | 12 | 24 | 72 | 168;
+
+export interface RecoveryKitPromptData {
+  kind: 'initial_enable' | 'password_changed' | 'recovery_reset';
+  masterPassword: string;
+  recoveryKey?: string;
+  emailSent: boolean;
+  emailError?: string;
+  maskedEmail?: string;
+}
+
+interface StoredDrillState {
+  intervalHours: DrillIntervalHours;
+  lastVerifiedAt: number;
+  snoozedUntil?: number;
+}
+
+const VALID_DRILL_HOURS: DrillIntervalHours[] = [2, 12, 24, 72, 168];
+
+function readDrillState(userId: string): StoredDrillState {
+  try {
+    const raw = localStorage.getItem(`${DRILL_STORAGE_PREFIX}${userId}`);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<StoredDrillState>;
+      const hrs = VALID_DRILL_HOURS.includes(parsed.intervalHours as DrillIntervalHours)
+        ? (parsed.intervalHours as DrillIntervalHours)
+        : 24;
+      const last = typeof parsed.lastVerifiedAt === 'number' && parsed.lastVerifiedAt > 0
+        ? parsed.lastVerifiedAt
+        : Date.now();
+      return {
+        intervalHours: hrs,
+        lastVerifiedAt: last,
+        snoozedUntil: typeof parsed.snoozedUntil === 'number' ? parsed.snoozedUntil : 0,
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { intervalHours: 24, lastVerifiedAt: Date.now(), snoozedUntil: 0 };
+}
+
+function writeDrillState(userId: string, next: StoredDrillState) {
+  try {
+    localStorage.setItem(`${DRILL_STORAGE_PREFIX}${userId}`, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 /**
  * Purges any legacy business-data caches from browser localStorage so all
- * records live exclusively in the backend database (keeping only auth JWT and UI privacy toggle).
+ * records live exclusively in the backend database (keeping only auth JWT, UI privacy toggle, and E2EE drill timestamp).
  */
 function purgeLegacyBrowserDataCache() {
   try {
@@ -100,6 +169,8 @@ export interface ToastMessage {
 }
 
 export type SyncStatus = 'connecting' | 'synced' | 'syncing' | 'offline';
+
+export type EncryptionModalTab = 'overview' | 'enable' | 'change_password' | 'recovery_reset' | 'disable';
 
 interface WorkbenchContextValue {
   settings: WorkbenchSettings;
@@ -168,6 +239,31 @@ interface WorkbenchContextValue {
   logoutAccount: () => void;
   triggerManualSync: () => Promise<void>;
   reloadSession: () => Promise<void>;
+
+  // Dual-Scheme Encryption (Scheme 1 Server AES-256-GCM + Scheme 2 Zero-Knowledge E2EE)
+  encryptionStatus: EncryptionStatus;
+  e2eeLocked: boolean;
+  e2eeDrillDue: boolean;
+  e2eeManualDrillOpen: boolean;
+  e2eeDrillIntervalHours: DrillIntervalHours;
+  e2eeLastVerifiedAt: number | null;
+  recoveryKitPrompt: RecoveryKitPromptData | null;
+  encryptionModalOpen: boolean;
+  encryptionModalTab: EncryptionModalTab;
+  openEncryptionModal: (tab?: EncryptionModalTab) => void;
+  closeEncryptionModal: () => void;
+  acknowledgeRecoveryKit: () => void;
+  unlockE2EE: (masterPassword: string) => Promise<void>;
+  lockE2EE: () => void;
+  enableE2EE: (masterPassword: string) => Promise<void>;
+  changeE2EEPassword: (currentMasterPassword: string, newMasterPassword: string) => Promise<void>;
+  resetE2EEPasswordWithRecovery: (recoveryKeyInput: string, newMasterPassword: string) => Promise<void>;
+  disableE2EE: (masterPassword: string) => Promise<void>;
+  verifyE2EEPassword: (masterPassword: string) => Promise<void>;
+  setE2EEDrillIntervalHours: (hours: DrillIntervalHours) => void;
+  triggerE2EEDrillNow: () => void;
+  snoozeE2EEDrill: () => void;
+  refreshEncryptionStatus: () => Promise<void>;
 
   notify: (text: string, type?: 'success' | 'info' | 'error') => void;
   updateSettings: (patch: Partial<WorkbenchSettings>) => void;
@@ -366,6 +462,31 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [guestEditPromptOpen, setGuestEditPromptOpen] = useState(false);
   const [guestBlockedRevision, setGuestBlockedRevision] = useState(0);
 
+  const [encryptionStatus, setEncryptionStatus] = useState<EncryptionStatus>({
+    mode: 'server',
+    serverAtRest: 'AES-256-GCM',
+    canEnable: false,
+  });
+  const [e2eeLocked, setE2eeLocked] = useState<boolean>(false);
+  const [e2eeDrillDue, setE2eeDrillDue] = useState<boolean>(false);
+  const [e2eeManualDrillOpen, setE2eeManualDrillOpen] = useState<boolean>(false);
+  const [e2eeDrillIntervalHours, setE2eeDrillIntervalState] = useState<DrillIntervalHours>(24);
+  const [e2eeLastVerifiedAt, setE2eeLastVerifiedAt] = useState<number | null>(null);
+  const [recoveryKitPrompt, setRecoveryKitPrompt] = useState<RecoveryKitPromptData | null>(null);
+  const [encryptionModalOpen, setEncryptionModalOpen] = useState<boolean>(false);
+  const [encryptionModalTab, setEncryptionModalTab] = useState<EncryptionModalTab>('overview');
+
+  const bundleRef = useRef<PersistedBundle>(bundle);
+  bundleRef.current = bundle;
+
+  const e2eeMaterialRef = useRef<E2EESessionMaterial | null>(null);
+  const unlockedUserIdRef = useRef<string | null>(null);
+  const encryptionModeRef = useRef<'server' | 'e2ee'>('server');
+  const e2eeLockedRef = useRef<boolean>(false);
+  const lockedRawBootstrapRef = useRef<
+    (PersistedBundle & { serverTime: number; e2eeSettings?: string }) | null
+  >(null);
+
   const cursorRef = useRef<number>(0);
   const hasBootstrappedRef = useRef<boolean>(false);
   const pendingQueueRef = useRef<SyncPushPayload[]>([]);
@@ -373,6 +494,19 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const coalesceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isFlushingRef = useRef<boolean>(false);
   const hadWriteFailureRef = useRef<boolean>(false);
+
+  const openEncryptionModal = useCallback((tab: EncryptionModalTab = 'overview') => {
+    setEncryptionModalTab(tab);
+    setEncryptionModalOpen(true);
+  }, []);
+
+  const closeEncryptionModal = useCallback(() => {
+    setEncryptionModalOpen(false);
+  }, []);
+
+  const acknowledgeRecoveryKit = useCallback(() => {
+    setRecoveryKitPrompt(null);
+  }, []);
 
   const dismissGuestEditPrompt = useCallback(() => {
     setGuestEditPromptOpen(false);
@@ -399,10 +533,52 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     syncPendingCountState();
   }, [clearCoalesceTimer, syncPendingCountState]);
 
+  const markDrillVerifiedForUser = useCallback((userId: string) => {
+    const cur = readDrillState(userId);
+    const now = Date.now();
+    const next: StoredDrillState = {
+      intervalHours: cur.intervalHours,
+      lastVerifiedAt: now,
+      snoozedUntil: 0,
+    };
+    writeDrillState(userId, next);
+    setE2eeDrillIntervalState(next.intervalHours);
+    setE2eeLastVerifiedAt(now);
+    setE2eeDrillDue(false);
+    setE2eeManualDrillOpen(false);
+  }, []);
+
   // Purge any historical localStorage business data on startup
   useEffect(() => {
     purgeLegacyBrowserDataCache();
   }, []);
+
+  // Periodic E2EE master-password verification drill checker
+  useEffect(() => {
+    if (
+      !isAuthenticated ||
+      !currentUser ||
+      encryptionStatus.mode !== 'e2ee' ||
+      e2eeLocked ||
+      Boolean(recoveryKitPrompt)
+    ) {
+      setE2eeDrillDue(false);
+      return undefined;
+    }
+    const checkDue = () => {
+      const st = readDrillState(currentUser.id);
+      setE2eeDrillIntervalState(st.intervalHours);
+      setE2eeLastVerifiedAt(st.lastVerifiedAt);
+      const dueTime = Math.max(
+        st.lastVerifiedAt + st.intervalHours * 3600_000,
+        st.snoozedUntil || 0
+      );
+      setE2eeDrillDue(Date.now() >= dueTime);
+    };
+    checkDue();
+    const timer = setInterval(checkDue, 30_000);
+    return () => clearInterval(timer);
+  }, [isAuthenticated, currentUser, encryptionStatus.mode, e2eeLocked, recoveryKitPrompt]);
 
   const formatSummaryMoney = useCallback(
     (amount: number, currency?: CurrencyCode) => {
@@ -426,18 +602,28 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, []);
 
   /**
-   * Blocks all write/edit mutations when not logged in, reminding the visitor
-   * to register a personal account or log into the non-admin trial account.
+   * Blocks all write/edit mutations when not logged in or when E2EE workspace is locked.
    */
   const guardAuthenticatedWrite = useCallback((): boolean => {
-    if (isAuthenticated) return true;
-    setGuestBlockedRevision((r) => r + 1);
-    setGuestEditPromptOpen(true);
-    notify(
-      '目前未登录账户，修改数据无法保存，请注册账户使用，或者登录试用账号体验',
-      'error'
-    );
-    return false;
+    if (!isAuthenticated) {
+      setGuestBlockedRevision((r) => r + 1);
+      setGuestEditPromptOpen(true);
+      notify(
+        '目前未登录账户，修改数据无法保存，请注册账户使用，或者登录试用账号体验',
+        'error'
+      );
+      return false;
+    }
+    if (
+      encryptionModeRef.current === 'e2ee' &&
+      (e2eeLockedRef.current || !e2eeMaterialRef.current)
+    ) {
+      e2eeLockedRef.current = true;
+      setE2eeLocked(true);
+      notify('当前处于端到端加密锁定状态，请先输入独立加密主密码解锁工作台', 'error');
+      return false;
+    }
+    return true;
   }, [isAuthenticated, notify]);
 
   // Warn user before closing/refreshing browser tab if any DB write is still in-flight or awaiting 400ms coalescing / retry
@@ -521,6 +707,13 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (meRes.requireLogin && !meRes.authenticated) {
           setCurrentUser(null);
           setIsAuthenticated(false);
+          e2eeMaterialRef.current = null;
+          unlockedUserIdRef.current = null;
+          lockedRawBootstrapRef.current = null;
+          encryptionModeRef.current = 'server';
+          e2eeLockedRef.current = false;
+          setE2eeLocked(false);
+          setEncryptionStatus({ mode: 'server', serverAtRest: 'AES-256-GCM', canEnable: false });
           setBundle(createEmptyMemoryState());
           setRequireLoginGate(true);
           hasBootstrappedRef.current = true;
@@ -530,13 +723,72 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
 
         setRequireLoginGate(false);
-        const boot = await aijiApi.bootstrap();
+        const [boot, encSt] = await Promise.all([
+          aijiApi.bootstrap(),
+          meRes.authenticated
+            ? aijiApi.getEncryptionStatus().catch(() => null)
+            : Promise.resolve(null),
+        ]);
+
         setCurrentUser(meRes.user || null);
         setIsAuthenticated(meRes.authenticated);
         if (meRes.authenticated) {
           setGuestEditPromptOpen(false);
         }
-        setBundle(normalizeBundle(boot));
+
+        if (meRes.authenticated && meRes.user && encSt) {
+          setEncryptionStatus(encSt);
+          encryptionModeRef.current = encSt.mode;
+          const drillSt = readDrillState(meRes.user.id);
+          setE2eeDrillIntervalState(drillSt.intervalHours);
+          setE2eeLastVerifiedAt(drillSt.lastVerifiedAt);
+
+          if (encSt.mode === 'e2ee') {
+            if (
+              e2eeMaterialRef.current &&
+              unlockedUserIdRef.current === meRes.user.id
+            ) {
+              try {
+                const opened = await openPulledPayload(boot, e2eeMaterialRef.current.dekKey);
+                lockedRawBootstrapRef.current = null;
+                e2eeLockedRef.current = false;
+                setE2eeLocked(false);
+                setBundle(normalizeBundle(opened));
+              } catch {
+                e2eeMaterialRef.current = null;
+                unlockedUserIdRef.current = null;
+                lockedRawBootstrapRef.current = boot;
+                e2eeLockedRef.current = true;
+                setE2eeLocked(true);
+                setBundle(createEmptyMemoryState());
+              }
+            } else {
+              e2eeMaterialRef.current = null;
+              unlockedUserIdRef.current = null;
+              lockedRawBootstrapRef.current = boot;
+              e2eeLockedRef.current = true;
+              setE2eeLocked(true);
+              setBundle(createEmptyMemoryState());
+            }
+          } else {
+            e2eeMaterialRef.current = null;
+            unlockedUserIdRef.current = null;
+            lockedRawBootstrapRef.current = null;
+            e2eeLockedRef.current = false;
+            setE2eeLocked(false);
+            setBundle(normalizeBundle(boot));
+          }
+        } else {
+          e2eeMaterialRef.current = null;
+          unlockedUserIdRef.current = null;
+          lockedRawBootstrapRef.current = null;
+          encryptionModeRef.current = 'server';
+          e2eeLockedRef.current = false;
+          setE2eeLocked(false);
+          setEncryptionStatus({ mode: 'server', serverAtRest: 'AES-256-GCM', canEnable: false });
+          setBundle(normalizeBundle(boot));
+        }
+
         cursorRef.current = boot.serverTime || Date.now();
         setLastSyncedAt(cursorRef.current);
         hasBootstrappedRef.current = true;
@@ -569,6 +821,12 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
         return true;
       }
+      if (encryptionModeRef.current === 'e2ee' && !e2eeMaterialRef.current) {
+        e2eeLockedRef.current = true;
+        setE2eeLocked(true);
+        setSyncStatus('offline');
+        return false;
+      }
 
       isFlushingRef.current = true;
       setSyncStatus('syncing');
@@ -577,7 +835,11 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         while (pendingQueueRef.current.length > 0) {
           const head = pendingQueueRef.current[0];
           try {
-            const res = await aijiApi.pushDelta(head);
+            const wirePayload =
+              encryptionModeRef.current === 'e2ee' && e2eeMaterialRef.current
+                ? await sealPushPayload(head, bundleRef.current, e2eeMaterialRef.current.dekKey)
+                : head;
+            const res = await aijiApi.pushDelta(wirePayload);
             pendingQueueRef.current.shift();
             syncPendingCountState();
             if (res.serverTime > cursorRef.current) {
@@ -585,9 +847,10 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             }
           } catch (err) {
             const errMsg = err instanceof Error ? err.message : '数据库连接异常';
-            // Non-retryable business validation or auth rejection
+            // Non-retryable business validation, encryption mode mismatch, or auth rejection
             if (
               errMsg.includes('只读') ||
+              errMsg.includes('加密') ||
               errMsg.includes('解析增量同步载荷失败') ||
               errMsg.includes('未登录账户')
             ) {
@@ -805,9 +1068,13 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       timeSlices: mergeById(prev.timeSlices, delta.timeSlices, delByTable('timeSlices')),
       seedItems: mergeById(prev.seedItems, delta.seedItems, delByTable('seedItems')),
     }));
+    setBundle((prev) => sortBundleCollections(prev));
   }, []);
 
   const triggerManualSync = useCallback(async () => {
+    if (encryptionModeRef.current === 'e2ee' && (e2eeLockedRef.current || !e2eeMaterialRef.current)) {
+      return;
+    }
     // Always flush any pending DB writes (including 400ms coalesced drafts) first so pull never races ahead of uncommitted edits
     if (pendingQueueRef.current.length > 0 || Boolean(coalescedPayloadRef.current)) {
       const flushed = await flushWriteQueue({ silent: true, drainCoalesced: true });
@@ -818,7 +1085,16 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     try {
       setSyncStatus('syncing');
       const delta = await aijiApi.pullDelta(cursorRef.current);
-      applyIncomingDelta(delta);
+      if (encryptionModeRef.current === 'e2ee' || hasE2EECipherInPayload(delta as unknown as { e2eeSettings?: string; [k: string]: unknown })) {
+        if (!e2eeMaterialRef.current) {
+          setSyncStatus('synced');
+          return;
+        }
+        const openedDelta = await openPulledPayload(delta, e2eeMaterialRef.current.dekKey);
+        applyIncomingDelta(openedDelta);
+      } else {
+        applyIncomingDelta(delta);
+      }
       if (delta.serverTime > cursorRef.current) {
         cursorRef.current = delta.serverTime;
       }
@@ -832,12 +1108,16 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // Background incremental sync polling every 25s & on window focus
   useEffect(() => {
     const interval = setInterval(() => {
-      if (document.visibilityState === 'visible' && cursorRef.current > 0) {
+      if (
+        document.visibilityState === 'visible' &&
+        cursorRef.current > 0 &&
+        !e2eeLockedRef.current
+      ) {
         void triggerManualSync();
       }
     }, 25000);
     const onFocus = () => {
-      if (cursorRef.current > 0) void triggerManualSync();
+      if (cursorRef.current > 0 && !e2eeLockedRef.current) void triggerManualSync();
     };
     window.addEventListener('focus', onFocus);
     return () => {
@@ -846,11 +1126,381 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
   }, [triggerManualSync]);
 
+  /* ---------------- DUAL-MODE ENCRYPTION (SCHEME 1 & SCHEME 2 E2EE) ---------------- */
+  const refreshEncryptionStatus = useCallback(async () => {
+    if (!isAuthenticated) return;
+    try {
+      const st = await aijiApi.getEncryptionStatus();
+      setEncryptionStatus(st);
+      encryptionModeRef.current = st.mode;
+    } catch {
+      // ignore transient status errors
+    }
+  }, [isAuthenticated]);
+
+  const unlockE2EE = useCallback(
+    async (masterPassword: string) => {
+      if (!currentUser) {
+        throw new Error('请先登录账号');
+      }
+      let encSt = encryptionStatus;
+      if (encSt.mode !== 'e2ee' || !encSt.kdfSalt || !encSt.wrappedDekPass) {
+        encSt = await aijiApi.getEncryptionStatus();
+        setEncryptionStatus(encSt);
+        encryptionModeRef.current = encSt.mode;
+      }
+      if (encSt.mode !== 'e2ee' || !encSt.kdfSalt || !encSt.wrappedDekPass) {
+        throw new Error('当前账号未处于端到端加密模式');
+      }
+      const kek = await deriveKEK(
+        masterPassword,
+        encSt.kdfSalt,
+        encSt.kdfIterations || DEFAULT_KDF_ITERATIONS
+      );
+      const rawDek = await unwrapDEK(encSt.wrappedDekPass, kek);
+      const material = await buildSessionMaterial(rawDek);
+
+      const rawBoot = lockedRawBootstrapRef.current || (await aijiApi.bootstrap());
+      const opened = await openPulledPayload(rawBoot, material.dekKey);
+
+      e2eeMaterialRef.current = material;
+      unlockedUserIdRef.current = currentUser.id;
+      lockedRawBootstrapRef.current = null;
+      e2eeLockedRef.current = false;
+      setE2eeLocked(false);
+      setBundle(normalizeBundle(opened));
+      cursorRef.current = rawBoot.serverTime || Date.now();
+      setLastSyncedAt(cursorRef.current);
+      setSyncStatus('synced');
+      markDrillVerifiedForUser(currentUser.id);
+      notify('端到端加密工作台已在本地浏览器成功解锁');
+    },
+    [currentUser, encryptionStatus, markDrillVerifiedForUser, notify]
+  );
+
+  const lockE2EE = useCallback(() => {
+    if (encryptionModeRef.current !== 'e2ee') return;
+    if (
+      (pendingQueueRef.current.length > 0 || Boolean(coalescedPayloadRef.current)) &&
+      !window.confirm('仍有未同步入库的修改，立即锁定将清除内存解密密钥并重载云端密文，确认锁定吗？')
+    ) {
+      return;
+    }
+    e2eeMaterialRef.current = null;
+    unlockedUserIdRef.current = null;
+    e2eeLockedRef.current = true;
+    setE2eeLocked(true);
+    setEncryptionModalOpen(false);
+    setBundle(createEmptyMemoryState());
+    void loadBootstrapFromServer({ forceDiscardPending: true });
+    notify('已清除内存解密密钥并锁定端到端加密工作台', 'info');
+  }, [loadBootstrapFromServer, notify]);
+
+  const enableE2EE = useCallback(
+    async (masterPassword: string) => {
+      if (!isAuthenticated || !currentUser) {
+        throw new Error('请先登录个人专属账号');
+      }
+      if (masterPassword.length < 8) {
+        throw new Error('独立加密主密码长度至少需要 8 位');
+      }
+      if (pendingQueueRef.current.length > 0 || Boolean(coalescedPayloadRef.current)) {
+        const flushed = await flushWriteQueue({ silent: false, drainCoalesced: true });
+        if (!flushed) {
+          throw new Error('仍有未入库修改等待写入，请待网络同步完成后再开启方案二');
+        }
+      }
+
+      const saltB64 = generateSaltBase64(16);
+      const iterations = DEFAULT_KDF_ITERATIONS;
+      const rawDek = generateRawDEK();
+      const recoveryKey = generateRecoveryKey();
+      const material = await buildSessionMaterial(rawDek);
+
+      const [passKek, recKek] = await Promise.all([
+        deriveKEK(masterPassword, saltB64, iterations),
+        deriveKEK(recoveryKey, saltB64, iterations),
+      ]);
+      const [wrappedDekPass, wrappedDekRecovery, sealedBundle] = await Promise.all([
+        wrapDEK(rawDek, passKek),
+        wrapDEK(rawDek, recKek),
+        sealFullBundle(bundleRef.current, material.dekKey),
+      ]);
+
+      setSyncStatus('syncing');
+      const res = await aijiApi.enableE2EE({
+        kdfSalt: saltB64,
+        kdfIterations: iterations,
+        wrappedDekPass,
+        wrappedDekRecovery,
+        authProof: material.authProof,
+        recoveryKeyForEmail: recoveryKey,
+        bundle: sealedBundle,
+      });
+
+      e2eeMaterialRef.current = material;
+      unlockedUserIdRef.current = currentUser.id;
+      encryptionModeRef.current = 'e2ee';
+      lockedRawBootstrapRef.current = null;
+      e2eeLockedRef.current = false;
+      setE2eeLocked(false);
+      setEncryptionStatus(res.encryption);
+
+      const opened = await openPulledPayload(res.bundle, material.dekKey);
+      setBundle(normalizeBundle(opened));
+      cursorRef.current = res.bundle.serverTime || Date.now();
+      setLastSyncedAt(Date.now());
+      setSyncStatus('synced');
+      markDrillVerifiedForUser(currentUser.id);
+      setEncryptionModalOpen(false);
+
+      setRecoveryKitPrompt({
+        kind: 'initial_enable',
+        masterPassword,
+        recoveryKey,
+        emailSent: res.emailSent,
+        emailError: res.emailError,
+        maskedEmail: res.maskedEmail || res.encryption.email,
+      });
+    },
+    [currentUser, flushWriteQueue, isAuthenticated, markDrillVerifiedForUser]
+  );
+
+  const changeE2EEPassword = useCallback(
+    async (currentMasterPassword: string, newMasterPassword: string) => {
+      if (!isAuthenticated || !currentUser) {
+        throw new Error('请先登录账号');
+      }
+      if (newMasterPassword.length < 8) {
+        throw new Error('新独立加密主密码长度至少需要 8 位');
+      }
+      const encSt = await aijiApi.getEncryptionStatus();
+      setEncryptionStatus(encSt);
+      if (encSt.mode !== 'e2ee' || !encSt.kdfSalt || !encSt.wrappedDekPass) {
+        throw new Error('当前账号尚未开启方案二端到端加密');
+      }
+      const iterations = encSt.kdfIterations || DEFAULT_KDF_ITERATIONS;
+      const oldKek = await deriveKEK(currentMasterPassword, encSt.kdfSalt, iterations);
+      let rawDek: Uint8Array;
+      try {
+        rawDek = await unwrapDEK(encSt.wrappedDekPass, oldKek);
+      } catch {
+        throw new Error('当前独立加密主密码验证未通过，请重新输入');
+      }
+
+      const material = await buildSessionMaterial(rawDek);
+      const newKek = await deriveKEK(newMasterPassword, encSt.kdfSalt, iterations);
+      const newWrappedPass = await wrapDEK(rawDek, newKek);
+
+      const res = await aijiApi.updateE2EEKeys({
+        authProof: material.authProof,
+        wrappedDekPass: newWrappedPass,
+        viaRecovery: false,
+      });
+
+      e2eeMaterialRef.current = material;
+      unlockedUserIdRef.current = currentUser.id;
+      setEncryptionStatus(res.encryption);
+      markDrillVerifiedForUser(currentUser.id);
+      setEncryptionModalOpen(false);
+
+      setRecoveryKitPrompt({
+        kind: 'password_changed',
+        masterPassword: newMasterPassword,
+        emailSent: res.emailSent,
+        maskedEmail: res.encryption.email,
+      });
+    },
+    [currentUser, isAuthenticated, markDrillVerifiedForUser]
+  );
+
+  const resetE2EEPasswordWithRecovery = useCallback(
+    async (recoveryKeyInput: string, newMasterPassword: string) => {
+      if (!isAuthenticated || !currentUser) {
+        throw new Error('请先登录账号');
+      }
+      if (newMasterPassword.length < 8) {
+        throw new Error('新独立加密主密码长度至少需要 8 位');
+      }
+      const normalizedRk = normalizeRecoveryKey(recoveryKeyInput);
+      const encSt = await aijiApi.getEncryptionStatus();
+      setEncryptionStatus(encSt);
+      if (encSt.mode !== 'e2ee' || !encSt.kdfSalt || !encSt.wrappedDekRecovery) {
+        throw new Error('当前账号尚未开启方案二端到端加密');
+      }
+      const iterations = encSt.kdfIterations || DEFAULT_KDF_ITERATIONS;
+      const recKek = await deriveKEK(normalizedRk, encSt.kdfSalt, iterations);
+      const rawDek = await unwrapDEK(encSt.wrappedDekRecovery, recKek);
+      const material = await buildSessionMaterial(rawDek);
+
+      const newPassKek = await deriveKEK(newMasterPassword, encSt.kdfSalt, iterations);
+      const newWrappedPass = await wrapDEK(rawDek, newPassKek);
+
+      const res = await aijiApi.updateE2EEKeys({
+        authProof: material.authProof,
+        wrappedDekPass: newWrappedPass,
+        viaRecovery: true,
+      });
+
+      // Also unlock the workspace immediately if it was locked
+      const rawBoot = lockedRawBootstrapRef.current || (await aijiApi.bootstrap());
+      const opened = await openPulledPayload(rawBoot, material.dekKey);
+
+      e2eeMaterialRef.current = material;
+      unlockedUserIdRef.current = currentUser.id;
+      encryptionModeRef.current = 'e2ee';
+      lockedRawBootstrapRef.current = null;
+      e2eeLockedRef.current = false;
+      setE2eeLocked(false);
+      setEncryptionStatus(res.encryption);
+      setBundle(normalizeBundle(opened));
+      cursorRef.current = rawBoot.serverTime || Date.now();
+      setLastSyncedAt(Date.now());
+      setSyncStatus('synced');
+      markDrillVerifiedForUser(currentUser.id);
+      setEncryptionModalOpen(false);
+
+      setRecoveryKitPrompt({
+        kind: 'recovery_reset',
+        masterPassword: newMasterPassword,
+        recoveryKey: normalizedRk,
+        emailSent: res.emailSent,
+        maskedEmail: res.encryption.email,
+      });
+    },
+    [currentUser, isAuthenticated, markDrillVerifiedForUser]
+  );
+
+  const disableE2EE = useCallback(
+    async (masterPassword: string) => {
+      if (!isAuthenticated || !currentUser) {
+        throw new Error('请先登录账号');
+      }
+      if (pendingQueueRef.current.length > 0 || Boolean(coalescedPayloadRef.current)) {
+        const flushed = await flushWriteQueue({ silent: false, drainCoalesced: true });
+        if (!flushed) {
+          throw new Error('仍有未入库修改等待写入，请待网络同步完成后再切回方案一');
+        }
+      }
+      const encSt = await aijiApi.getEncryptionStatus();
+      if (encSt.mode !== 'e2ee' || !encSt.kdfSalt || !encSt.wrappedDekPass) {
+        throw new Error('当前账号已处于方案一');
+      }
+      const iterations = encSt.kdfIterations || DEFAULT_KDF_ITERATIONS;
+      const kek = await deriveKEK(masterPassword, encSt.kdfSalt, iterations);
+      let rawDek: Uint8Array;
+      try {
+        rawDek = await unwrapDEK(encSt.wrappedDekPass, kek);
+      } catch {
+        throw new Error('独立加密主密码不正确，无法切回方案一');
+      }
+      const material = await buildSessionMaterial(rawDek);
+
+      let plainBundle = bundleRef.current;
+      if (e2eeLockedRef.current || !e2eeMaterialRef.current) {
+        const rawBoot = lockedRawBootstrapRef.current || (await aijiApi.bootstrap());
+        const opened = await openPulledPayload(rawBoot, material.dekKey);
+        plainBundle = normalizeBundle(opened);
+      }
+
+      setSyncStatus('syncing');
+      const res = await aijiApi.disableE2EE({
+        authProof: material.authProof,
+        bundle: plainBundle,
+      });
+
+      e2eeMaterialRef.current = null;
+      unlockedUserIdRef.current = null;
+      encryptionModeRef.current = 'server';
+      lockedRawBootstrapRef.current = null;
+      e2eeLockedRef.current = false;
+      setE2eeLocked(false);
+      setE2eeDrillDue(false);
+      setE2eeManualDrillOpen(false);
+      setEncryptionStatus(res.encryption);
+      setBundle(normalizeBundle(res.bundle));
+      cursorRef.current = res.bundle.serverTime || Date.now();
+      setLastSyncedAt(Date.now());
+      setSyncStatus('synced');
+      setEncryptionModalOpen(false);
+      notify('已切回方案一（服务端 AES-256-GCM 透明落盘加密）');
+    },
+    [currentUser, flushWriteQueue, isAuthenticated, notify]
+  );
+
+  const verifyE2EEPassword = useCallback(
+    async (masterPassword: string) => {
+      if (!currentUser) {
+        throw new Error('请先登录账号');
+      }
+      const encSt =
+        encryptionStatus.mode === 'e2ee' && encryptionStatus.kdfSalt && encryptionStatus.wrappedDekPass
+          ? encryptionStatus
+          : await aijiApi.getEncryptionStatus();
+      if (encSt.mode !== 'e2ee' || !encSt.kdfSalt || !encSt.wrappedDekPass) {
+        setE2eeDrillDue(false);
+        setE2eeManualDrillOpen(false);
+        return;
+      }
+      const kek = await deriveKEK(
+        masterPassword,
+        encSt.kdfSalt,
+        encSt.kdfIterations || DEFAULT_KDF_ITERATIONS
+      );
+      try {
+        await unwrapDEK(encSt.wrappedDekPass, kek);
+      } catch {
+        throw new Error('独立加密主密码验证未通过，请仔细回想；若确实遗忘，请立即使用应急恢复密钥重设！');
+      }
+      markDrillVerifiedForUser(currentUser.id);
+      notify('独立加密主密码验证通过！记忆强化周期已重置');
+    },
+    [currentUser, encryptionStatus, markDrillVerifiedForUser, notify]
+  );
+
+  const setE2EEDrillIntervalHours = useCallback(
+    (hours: DrillIntervalHours) => {
+      if (!currentUser) return;
+      const cur = readDrillState(currentUser.id);
+      const next: StoredDrillState = {
+        intervalHours: hours,
+        lastVerifiedAt: cur.lastVerifiedAt || Date.now(),
+        snoozedUntil: 0,
+      };
+      writeDrillState(currentUser.id, next);
+      setE2eeDrillIntervalState(hours);
+      const dueTime = next.lastVerifiedAt + hours * 3600_000;
+      setE2eeDrillDue(Date.now() >= dueTime);
+      notify('已更新独立密码防遗忘提醒间隔');
+    },
+    [currentUser, notify]
+  );
+
+  const triggerE2EEDrillNow = useCallback(() => {
+    if (encryptionModeRef.current !== 'e2ee') return;
+    setE2eeManualDrillOpen(true);
+  }, []);
+
+  const snoozeE2EEDrill = useCallback(() => {
+    setE2eeManualDrillOpen(false);
+    if (!currentUser) return;
+    const cur = readDrillState(currentUser.id);
+    const next: StoredDrillState = {
+      ...cur,
+      snoozedUntil: Date.now() + 10 * 60_000,
+    };
+    writeDrillState(currentUser.id, next);
+    setE2eeDrillDue(false);
+    notify('已推迟 10 分钟，稍后将继续提醒你验证独立加密主密码', 'info');
+  }, [currentUser, notify]);
+
   /* ---------------- ACCOUNT AUTH ---------------- */
   const loginAccount = async (username: string, password: string) => {
     try {
       const res = await aijiApi.login(username, password);
       purgeLegacyBrowserDataCache();
+      e2eeMaterialRef.current = null;
+      unlockedUserIdRef.current = null;
       setAuthToken(res.token);
       setGuestEditPromptOpen(false);
       hasBootstrappedRef.current = false;
@@ -868,6 +1518,8 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     try {
       const res = await aijiApi.login(trialU, trialP);
       purgeLegacyBrowserDataCache();
+      e2eeMaterialRef.current = null;
+      unlockedUserIdRef.current = null;
       setAuthToken(res.token);
       setGuestEditPromptOpen(false);
       hasBootstrappedRef.current = false;
@@ -902,6 +1554,8 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     try {
       const res = await aijiApi.register(input);
       purgeLegacyBrowserDataCache();
+      e2eeMaterialRef.current = null;
+      unlockedUserIdRef.current = null;
       setAuthToken(res.token);
       setGuestEditPromptOpen(false);
       hasBootstrappedRef.current = false;
@@ -921,6 +1575,8 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     try {
       const res = await aijiApi.resetPassword({ email, emailCode, newPassword });
       purgeLegacyBrowserDataCache();
+      e2eeMaterialRef.current = null;
+      unlockedUserIdRef.current = null;
       setAuthToken(res.token);
       setGuestEditPromptOpen(false);
       hasBootstrappedRef.current = false;
@@ -936,6 +1592,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     try {
       const res = await aijiApi.bindEmail({ email, emailCode });
       setCurrentUser(res.user);
+      void refreshEncryptionStatus();
       notify('安全邮箱绑定更新成功');
     } catch (err) {
       notify(err instanceof Error ? err.message : '绑定邮箱失败', 'error');
@@ -961,6 +1618,16 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       return;
     }
     purgeLegacyBrowserDataCache();
+    e2eeMaterialRef.current = null;
+    unlockedUserIdRef.current = null;
+    lockedRawBootstrapRef.current = null;
+    encryptionModeRef.current = 'server';
+    e2eeLockedRef.current = false;
+    setE2eeLocked(false);
+    setE2eeDrillDue(false);
+    setE2eeManualDrillOpen(false);
+    setRecoveryKitPrompt(null);
+    setEncryptionModalOpen(false);
     setAuthToken(null);
     setBundle(createEmptyMemoryState());
     hasBootstrappedRef.current = false;
@@ -2371,21 +3038,26 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     a.remove();
     URL.revokeObjectURL(url);
 
-    const syncCode = `AIJI-${dateTag}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+    const syncCode =
+      encryptionModeRef.current === 'e2ee'
+        ? 'LOCAL-ONLY'
+        : `AIJI-${dateTag}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
 
-    // Persist Sync Code directly in the Go database (no browser localStorage copy)
+    // Persist Sync Code directly in the Go database only in Scheme 1 (Scheme 2 zero-knowledge keeps backups strictly local)
     let syncCodeSaved = false;
-    try {
-      await aijiApi.saveSyncCode({
-        syncCode,
-        name: fileName,
-        bundleJson: jsonStr,
-        itemCount: totalCount,
-        sizeBytes: blob.size,
-      });
-      syncCodeSaved = true;
-    } catch {
-      syncCodeSaved = false;
+    if (encryptionModeRef.current !== 'e2ee') {
+      try {
+        await aijiApi.saveSyncCode({
+          syncCode,
+          name: fileName,
+          bundleJson: jsonStr,
+          itemCount: totalCount,
+          sizeBytes: blob.size,
+        });
+        syncCodeSaved = true;
+      } catch {
+        syncCodeSaved = false;
+      }
     }
 
     const snap: BackupSnapshotRecord = {
@@ -2397,13 +3069,23 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       syncCode,
     };
 
+    const nextSnapshots = [snap, ...bundle.backupSnapshots.slice(0, 9)];
     setBundle((prev) => ({
       ...prev,
       settings: nextSettings,
-      backupSnapshots: [snap, ...prev.backupSnapshots.slice(0, 9)],
+      backupSnapshots: nextSnapshots,
     }));
+    bundleRef.current = {
+      ...bundleRef.current,
+      settings: nextSettings,
+      backupSnapshots: nextSnapshots,
+    };
     dispatchDeltaPush({ settings: nextSettings });
 
+    if (encryptionModeRef.current === 'e2ee') {
+      notify(`已下载本地离线备份文件 ${fileName}（端到端加密模式下不上传云端同步码，请妥善保管备份文件）`);
+      return '';
+    }
     if (syncCodeSaved) {
       notify(`备份成功！已下载 ${fileName} 并生成数据库云端同步码：${syncCode}`);
     } else {
@@ -2431,13 +3113,24 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     });
     setSyncStatus('syncing');
     try {
-      const saved = await aijiApi.replaceBundle(next);
+      let wirePayload: unknown = next;
+      if (encryptionModeRef.current === 'e2ee') {
+        if (!e2eeMaterialRef.current) {
+          throw new Error('端到端加密工作台尚未解锁');
+        }
+        wirePayload = await sealFullBundle(next, e2eeMaterialRef.current.dekKey);
+      }
+      const saved = await aijiApi.replaceBundle(wirePayload);
+      const opened =
+        encryptionModeRef.current === 'e2ee' && e2eeMaterialRef.current
+          ? await openPulledPayload(saved, e2eeMaterialRef.current.dekKey)
+          : saved;
       clearCoalesceTimer();
       coalescedPayloadRef.current = null;
       pendingQueueRef.current = [];
       setPendingWriteCount(0);
       setLastWriteError(null);
-      setBundle(normalizeBundle(saved));
+      setBundle(normalizeBundle(opened));
       cursorRef.current = saved.serverTime || Date.now();
       setLastSyncedAt(Date.now());
       setSyncStatus('synced');
@@ -2512,6 +3205,10 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const resetToDemoData = async () => {
     if (!guardAuthenticatedWrite()) return;
+    if (encryptionModeRef.current === 'e2ee') {
+      notify('当前处于方案二（端到端加密），如需重置为示例数据请先在「加密安全中心」切回方案一', 'info');
+      return;
+    }
     try {
       setSyncStatus('syncing');
       const fresh = await aijiApi.resetDemo();
@@ -2562,13 +3259,24 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
     try {
       setSyncStatus('syncing');
-      const res = await aijiApi.replaceBundle(emptyBundle);
+      let wirePayload: unknown = emptyBundle;
+      if (encryptionModeRef.current === 'e2ee') {
+        if (!e2eeMaterialRef.current) {
+          throw new Error('端到端加密工作台尚未解锁');
+        }
+        wirePayload = await sealFullBundle(emptyBundle, e2eeMaterialRef.current.dekKey);
+      }
+      const res = await aijiApi.replaceBundle(wirePayload);
+      const opened =
+        encryptionModeRef.current === 'e2ee' && e2eeMaterialRef.current
+          ? await openPulledPayload(res, e2eeMaterialRef.current.dekKey)
+          : res;
       clearCoalesceTimer();
       coalescedPayloadRef.current = null;
       pendingQueueRef.current = [];
       setPendingWriteCount(0);
       setLastWriteError(null);
-      setBundle(normalizeBundle(res));
+      setBundle(normalizeBundle(opened));
       cursorRef.current = res.serverTime || Date.now();
       setLastSyncedAt(Date.now());
       setSyncStatus('synced');
@@ -2634,6 +3342,29 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         logoutAccount,
         triggerManualSync,
         reloadSession: () => loadBootstrapFromServer(),
+        encryptionStatus,
+        e2eeLocked,
+        e2eeDrillDue,
+        e2eeManualDrillOpen,
+        e2eeDrillIntervalHours,
+        e2eeLastVerifiedAt,
+        recoveryKitPrompt,
+        encryptionModalOpen,
+        encryptionModalTab,
+        openEncryptionModal,
+        closeEncryptionModal,
+        acknowledgeRecoveryKit,
+        unlockE2EE,
+        lockE2EE,
+        enableE2EE,
+        changeE2EEPassword,
+        resetE2EEPasswordWithRecovery,
+        disableE2EE,
+        verifyE2EEPassword,
+        setE2EEDrillIntervalHours,
+        triggerE2EEDrillNow,
+        snoozeE2EEDrill,
+        refreshEncryptionStatus,
         notify,
         updateSettings,
         updateExchangeRate,
