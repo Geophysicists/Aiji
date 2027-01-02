@@ -170,7 +170,7 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request, _ *
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"runtime": map[string]any{
-			"version":          "2.4.1",
+			"version":          "2.4.2",
 			"goVersion":        runtime.Version(),
 			"goroutines":       runtime.NumGoroutine(),
 			"allocBytes":       mem.Alloc,

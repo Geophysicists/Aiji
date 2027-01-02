@@ -213,7 +213,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":     "ok",
 		"app":        "Ai 记 (Aiji)",
-		"version":    "2.4.1",
+		"version":    "2.4.2",
 		"serverTime": time.Now().UnixMilli(),
 	})
 }

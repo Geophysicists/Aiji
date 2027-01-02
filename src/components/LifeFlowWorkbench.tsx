@@ -3,12 +3,14 @@ import {
   AlertTriangle,
   ArrowRightCircle,
   ArrowUpRight,
+  Check,
   Clock,
   Eye,
   Filter,
   Heart,
   Link2,
   Lock,
+  Pencil,
   Plus,
   Scissors,
   ShoppingBag,
@@ -17,6 +19,7 @@ import {
   Sprout,
   Trash2,
   Wallet,
+  X,
   Zap,
 } from 'lucide-react';
 import {
@@ -39,6 +42,32 @@ interface Props {
   activeSubTab?: LifeFlowSubTab;
   onChangeSubTab?: (tab: LifeFlowSubTab) => void;
   onJumpToWealth?: () => void;
+}
+
+function toLocalDateInputValue(ts: number): string {
+  const d = new Date(ts);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function mergeDateWithOriginalTime(dateStr: string, originalTs: number): number {
+  if (!dateStr) return originalTs;
+  if (dateStr === toLocalDateInputValue(originalTs)) return originalTs;
+  const parts = dateStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return originalTs;
+  const orig = new Date(originalTs);
+  const merged = new Date(
+    parts[0],
+    parts[1] - 1,
+    parts[2],
+    orig.getHours(),
+    orig.getMinutes(),
+    orig.getSeconds(),
+    orig.getMilliseconds()
+  );
+  return Number.isNaN(merged.getTime()) ? originalTs : merged.getTime();
 }
 
 const EXPENSE_PHILOSOPHIES: Array<{
@@ -133,6 +162,7 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
   onJumpToWealth,
 }) => {
   const {
+    isAuthenticated,
     valueRecords,
     moodLogs,
     timeSlices,
@@ -231,6 +261,29 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
   const [valType, setValType] = useState<ValuePhilosophyType>('gui');
   const [valCategory, setValCategory] = useState('餐饮三餐');
   const [valNote, setValNote] = useState('');
+
+  /* --- Value Record Edit Modal State --- */
+  const [editingValueRecord, setEditingValueRecord] = useState<ValueRecord | null>(null);
+  const [editBillType, setEditBillType] = useState<'支出' | '收入'>('支出');
+  const [editAmount, setEditAmount] = useState('');
+  const [editType, setEditType] = useState<ValuePhilosophyType>('gui');
+  const [editCategory, setEditCategory] = useState('');
+  const [editDate, setEditDate] = useState('');
+  const [editNote, setEditNote] = useState('');
+
+  const openEditValueRecord = (rec: ValueRecord) => {
+    if (isRepaymentValueRecord(rec)) {
+      notify('该支出由财富账户还款自动同步锁定，不可手动编辑', 'info');
+      return;
+    }
+    setEditingValueRecord(rec);
+    setEditBillType(rec.billType);
+    setEditAmount(String(rec.amount));
+    setEditType(rec.type);
+    setEditCategory(rec.category);
+    setEditDate(toLocalDateInputValue(rec.createdAt));
+    setEditNote(rec.note || '');
+  };
 
   /* --- Cooling & Seed Form State --- */
   const [seedMode, setSeedMode] = useState<'cooling' | 'seed'>('cooling');
@@ -589,21 +642,33 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                           </div>
                         </div>
                       </div>
-                      <strong
-                        className="tabular"
-                        style={{
-                          flexShrink: 0,
-                          color:
-                            entry.data.billType === '收入'
-                              ? 'var(--color-gui)'
-                              : isRepaymentValueRecord(entry.data)
-                              ? 'var(--color-repay)'
-                              : 'var(--text-primary)',
-                        }}
-                      >
-                        {entry.data.billType === '收入' ? '+' : '-'}
-                        {formatMoney(entry.data.amount, 'CNY')}
-                      </strong>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                        <strong
+                          className="tabular"
+                          style={{
+                            color:
+                              entry.data.billType === '收入'
+                                ? 'var(--color-gui)'
+                                : isRepaymentValueRecord(entry.data)
+                                ? 'var(--color-repay)'
+                                : 'var(--text-primary)',
+                          }}
+                        >
+                          {entry.data.billType === '收入' ? '+' : '-'}
+                          {formatMoney(entry.data.amount, 'CNY')}
+                        </strong>
+                        {!isRepaymentValueRecord(entry.data) && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            style={{ padding: '4px 8px', fontSize: 11.5 }}
+                            title="修改该笔价值账本记录"
+                            onClick={() => openEditValueRecord(entry.data)}
+                          >
+                            <Pencil size={12} /> 修改
+                          </button>
+                        )}
+                      </div>
                     </>
                   )}
 
@@ -1066,14 +1131,26 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                             {onJumpToWealth && <ArrowUpRight size={11} />}
                           </button>
                         ) : (
-                          <button
-                            type="button"
-                            className="icon-btn"
-                            style={{ width: 28, height: 28 }}
-                            onClick={() => deleteValueRecord(v.id)}
-                          >
-                            <Trash2 size={13} />
-                          </button>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              style={{ padding: '4px 9px', fontSize: 12 }}
+                              title="修改该笔账本记录"
+                              onClick={() => openEditValueRecord(v)}
+                            >
+                              <Pencil size={12} /> 修改
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              style={{ width: 28, height: 28 }}
+                              title="删除该笔账本记录"
+                              onClick={() => deleteValueRecord(v.id)}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
                         )}
                       </div>
                     </div>
@@ -1887,6 +1964,231 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
                 继续冷静观察 🧊
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Value Ledger Record Modal */}
+      {editingValueRecord && (
+        <div className="modal-backdrop" onClick={() => setEditingValueRecord(null)}>
+          <div
+            className="modal-panel"
+            style={{ maxWidth: 520 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Pencil size={16} color="var(--accent-primary)" />
+                修改价值账本记录
+              </h3>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setEditingValueRecord(null)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const amt = Number(editAmount);
+                if (!(amt > 0)) {
+                  notify('请输入大于 0 的金额', 'error');
+                  return;
+                }
+                if (editCategory.trim() === REPAYMENT_SYNC_CATEGORY) {
+                  notify(
+                    `「${REPAYMENT_SYNC_CATEGORY}」为只读自动同步类目，不可手动设为该分类`,
+                    'error'
+                  );
+                  return;
+                }
+                saveValueRecord({
+                  id: editingValueRecord.id,
+                  billType: editBillType,
+                  amount: amt,
+                  type: editType,
+                  category:
+                    editCategory.trim() ||
+                    (editBillType === '支出' ? '日常消费' : '其他收入'),
+                  tags: editingValueRecord.tags || [],
+                  note: editNote.trim(),
+                  imagePath: editingValueRecord.imagePath,
+                  createdAt: mergeDateWithOriginalTime(
+                    editDate,
+                    editingValueRecord.createdAt
+                  ),
+                });
+                if (isAuthenticated) {
+                  setEditingValueRecord(null);
+                }
+              }}
+            >
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 13 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 8,
+                  }}
+                >
+                  <span style={{ fontSize: 13, fontWeight: 600 }}>账单收支方向</span>
+                  <div className="segmented-bar">
+                    <button
+                      type="button"
+                      className={`segmented-tab ${editBillType === '支出' ? 'active' : ''}`}
+                      onClick={() => {
+                        setEditBillType('支出');
+                        if (!['gui', 'xu', 'fou', 'later'].includes(editType)) {
+                          setEditType('gui');
+                        }
+                      }}
+                    >
+                      流出 · 支出
+                    </button>
+                    <button
+                      type="button"
+                      className={`segmented-tab ${editBillType === '收入' ? 'active' : ''}`}
+                      onClick={() => {
+                        setEditBillType('收入');
+                        if (!['core', 'sleep', 'luck', 'later'].includes(editType)) {
+                          setEditType('core');
+                        }
+                      }}
+                    >
+                      流入 · 收入
+                    </button>
+                  </div>
+                </div>
+
+                <div className="form-grid">
+                  <div className="form-field">
+                    <label className="form-label">金额 (¥) *</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      className="input-field tabular"
+                      style={{ fontSize: 16, fontWeight: 700 }}
+                      value={editAmount}
+                      onChange={(e) => setEditAmount(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="form-field">
+                    <label className="form-label">记账日期 *</label>
+                    <input
+                      type="date"
+                      className="input-field tabular"
+                      value={editDate}
+                      onChange={(e) => setEditDate(e.target.value)}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="form-field">
+                  <label className="form-label">
+                    {editBillType === '支出'
+                      ? '消费价值定性 (值 / 需 / 耗)'
+                      : '收入结构定性 (主 / 复 / 偶)'}
+                  </label>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {(editBillType === '支出'
+                      ? EXPENSE_PHILOSOPHIES
+                      : INCOME_PHILOSOPHIES
+                    ).map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setEditType(p.id)}
+                        style={{
+                          padding: '8px 11px',
+                          borderRadius: 10,
+                          border:
+                            editType === p.id
+                              ? '2px solid var(--accent-primary)'
+                              : '1px solid var(--border-subtle)',
+                          background:
+                            editType === p.id ? 'var(--accent-soft)' : 'var(--bg-surface)',
+                          textAlign: 'left',
+                        }}
+                      >
+                        <div style={{ fontWeight: 650, fontSize: 13 }}>{p.label}</div>
+                        <div
+                          style={{
+                            fontSize: 11.5,
+                            color: 'var(--text-secondary)',
+                            marginTop: 2,
+                          }}
+                        >
+                          {p.desc}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="form-field">
+                  <label className="form-label">账本分类</label>
+                  {editBillType === '支出' && (
+                    <div className="chip-scroll-bar" style={{ marginBottom: 4 }}>
+                      {PRESET_EXPENSE_CATEGORIES.map((cat) => (
+                        <button
+                          key={cat}
+                          type="button"
+                          className={`pill-chip ${editCategory === cat ? 'active' : ''}`}
+                          onClick={() => setEditCategory(cat)}
+                        >
+                          {cat}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <input
+                    className="input-field"
+                    value={editCategory}
+                    onChange={(e) => setEditCategory(e.target.value)}
+                    placeholder={
+                      editBillType === '支出'
+                        ? '如：书籍学习、餐饮、通勤、房租'
+                        : '如：主业薪资、股息理财、稿费'
+                    }
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label className="form-label">备注心得</label>
+                  <input
+                    className="input-field"
+                    value={editNote}
+                    onChange={(e) => setEditNote(e.target.value)}
+                    placeholder="这笔钱带来了什么真实价值？"
+                  />
+                </div>
+              </div>
+
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setEditingValueRecord(null)}
+                >
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={editCategory.trim() === REPAYMENT_SYNC_CATEGORY}
+                >
+                  <Check size={14} /> 保存修改
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
