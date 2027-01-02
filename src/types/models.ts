@@ -147,6 +147,25 @@ export interface ReminderRule {
 
 export const REPAYMENT_SYNC_CATEGORY = '还贷与信用还款';
 
+export const PRESET_EXPENSE_CATEGORIES = [
+  '餐饮三餐',
+  '居住房租',
+  '通勤交通',
+  '书籍学习',
+  '运动健康',
+  '数码办公',
+  '冲动网购',
+];
+
+export const PRESET_INCOME_CATEGORIES = [
+  '主业薪资',
+  '股息理财',
+  '兼职副业',
+  '稿费咨询',
+  '红包礼金',
+  '退税补贴',
+];
+
 export type LedgerRepaymentFilter = 'exclude_repay' | 'include_repay' | 'only_repay';
 
 export type ExpensePhilosophyType = 'gui' | 'xu' | 'fou' | 'later' | 'repay';
@@ -307,6 +326,9 @@ export interface WorkbenchSettings {
   aiApiEndpoint: string;
   aiApiKey: string;
   aiModelName: string;
+  customExpenseCategories?: string[];
+  customIncomeCategories?: string[];
+  dismissedLedgerCategories?: string[];
 }
 
 export interface BackupSnapshotRecord {

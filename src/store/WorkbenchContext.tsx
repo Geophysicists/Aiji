@@ -7,6 +7,8 @@ import {
   GoodsItem,
   GoodsUsageRecord,
   MoodLog,
+  PRESET_EXPENSE_CATEGORIES,
+  PRESET_INCOME_CATEGORIES,
   ReminderRule,
   REPAYMENT_SYNC_CATEGORY,
   SeedCoolingItem,
@@ -2610,9 +2612,45 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         return;
       }
     }
+    const cleanCat =
+      (rec.category || '').trim() || (rec.billType === '支出' ? '日常消费' : '其他收入');
     const nextId = rec.id ?? Math.max(500, ...bundle.valueRecords.map((r) => r.id)) + 1;
-    const item: ValueRecord = { ...rec, id: nextId };
-    const nextSettings = awardMissionIfEligible(bundle.settings, 'first_value', 30);
+    const item: ValueRecord = { ...rec, category: cleanCat, id: nextId };
+    let nextSettings = awardMissionIfEligible(bundle.settings, 'first_value', 30);
+
+    // Automatically persist user-defined custom category into the user's own encrypted settings
+    const presetList =
+      rec.billType === '支出' ? PRESET_EXPENSE_CATEGORIES : PRESET_INCOME_CATEGORIES;
+    const dismissKey = `${rec.billType}:${cleanCat}`;
+    if (cleanCat && !presetList.includes(cleanCat) && cleanCat !== REPAYMENT_SYNC_CATEGORY) {
+      const prevDismissed = nextSettings.dismissedLedgerCategories || [];
+      if (rec.billType === '支出') {
+        const prevCustom = nextSettings.customExpenseCategories || [];
+        if (!prevCustom.includes(cleanCat) || prevDismissed.includes(dismissKey)) {
+          nextSettings = {
+            ...nextSettings,
+            customExpenseCategories: [
+              cleanCat,
+              ...prevCustom.filter((c) => c !== cleanCat),
+            ].slice(0, 60),
+            dismissedLedgerCategories: prevDismissed.filter((k) => k !== dismissKey),
+          };
+        }
+      } else {
+        const prevCustom = nextSettings.customIncomeCategories || [];
+        if (!prevCustom.includes(cleanCat) || prevDismissed.includes(dismissKey)) {
+          nextSettings = {
+            ...nextSettings,
+            customIncomeCategories: [
+              cleanCat,
+              ...prevCustom.filter((c) => c !== cleanCat),
+            ].slice(0, 60),
+            dismissedLedgerCategories: prevDismissed.filter((k) => k !== dismissKey),
+          };
+        }
+      }
+    }
+
     setBundle((prev) => {
       const exists = prev.valueRecords.some((r) => r.id === nextId);
       return {

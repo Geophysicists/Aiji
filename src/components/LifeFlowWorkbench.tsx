@@ -26,6 +26,8 @@ import {
   ExpensePhilosophyType,
   IncomePhilosophyType,
   LedgerRepaymentFilter,
+  PRESET_EXPENSE_CATEGORIES,
+  PRESET_INCOME_CATEGORIES,
   REPAYMENT_SYNC_CATEGORY,
   SeedCoolingItem,
   ValuePhilosophyType,
@@ -134,16 +136,6 @@ const INCOME_PHILOSOPHIES: Array<{
   },
 ];
 
-const PRESET_EXPENSE_CATEGORIES = [
-  '餐饮三餐',
-  '居住房租',
-  '通勤交通',
-  '书籍学习',
-  '运动健康',
-  '数码办公',
-  '冲动网购',
-];
-
 const REASON_TAGS = ['😍 颜值高', '🏠 刚需', '💻 生产力升级', '📉 等降价', '🎁 礼物', '💓 心动'];
 const TRIGGER_REASONS = [
   '💸 限时打折',
@@ -163,6 +155,8 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
 }) => {
   const {
     isAuthenticated,
+    settings,
+    updateSettings,
     valueRecords,
     moodLogs,
     timeSlices,
@@ -182,6 +176,160 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
     formatSummaryMoney,
     notify,
   } = useWorkbench();
+
+  // Strictly per-user custom categories: unauthenticated visitors see ONLY system defaults;
+  // logged-in users see system defaults + their own custom categories (from encrypted settings & their own records).
+  const userCustomExpenseCategories = useMemo(() => {
+    if (!isAuthenticated) return [];
+    const dismissed = new Set(settings.dismissedLedgerCategories || []);
+    const defaults = new Set([...PRESET_EXPENSE_CATEGORIES, REPAYMENT_SYNC_CATEGORY]);
+    const seen = new Set<string>();
+    const out: string[] = [];
+    const pushCat = (raw?: string) => {
+      const c = (raw || '').trim();
+      if (!c || defaults.has(c) || dismissed.has(`支出:${c}`) || seen.has(c)) return;
+      seen.add(c);
+      out.push(c);
+    };
+    (settings.customExpenseCategories || []).forEach(pushCat);
+    valueRecords.forEach((r) => {
+      if (r.billType === '支出' && !isRepaymentValueRecord(r)) {
+        pushCat(r.category);
+      }
+    });
+    return out;
+  }, [isAuthenticated, settings.customExpenseCategories, settings.dismissedLedgerCategories, valueRecords]);
+
+  const userCustomIncomeCategories = useMemo(() => {
+    if (!isAuthenticated) return [];
+    const dismissed = new Set(settings.dismissedLedgerCategories || []);
+    const defaults = new Set(PRESET_INCOME_CATEGORIES);
+    const seen = new Set<string>();
+    const out: string[] = [];
+    const pushCat = (raw?: string) => {
+      const c = (raw || '').trim();
+      if (!c || defaults.has(c) || dismissed.has(`收入:${c}`) || seen.has(c)) return;
+      seen.add(c);
+      out.push(c);
+    };
+    (settings.customIncomeCategories || []).forEach(pushCat);
+    valueRecords.forEach((r) => {
+      if (r.billType === '收入') {
+        pushCat(r.category);
+      }
+    });
+    return out;
+  }, [isAuthenticated, settings.customIncomeCategories, settings.dismissedLedgerCategories, valueRecords]);
+
+  const removeCustomLedgerCategory = (targetBillType: '支出' | '收入', cat: string) => {
+    const dismissKey = `${targetBillType}:${cat}`;
+    const prevDismissed = settings.dismissedLedgerCategories || [];
+    const nextDismissed = prevDismissed.includes(dismissKey)
+      ? prevDismissed
+      : [...prevDismissed, dismissKey];
+    if (targetBillType === '支出') {
+      updateSettings({
+        customExpenseCategories: (settings.customExpenseCategories || []).filter((c) => c !== cat),
+        dismissedLedgerCategories: nextDismissed,
+      });
+    } else {
+      updateSettings({
+        customIncomeCategories: (settings.customIncomeCategories || []).filter((c) => c !== cat),
+        dismissedLedgerCategories: nextDismissed,
+      });
+    }
+    notify(`已从你的快捷分类中移除「${cat}」（不影响已记历史账目）`, 'info');
+  };
+
+  const renderLedgerCategoryChips = (
+    targetBillType: '支出' | '收入',
+    selectedCat: string,
+    onSelectCat: (c: string) => void,
+    includeLockedRepayChip: boolean
+  ) => {
+    const presets =
+      targetBillType === '支出' ? PRESET_EXPENSE_CATEGORIES : PRESET_INCOME_CATEGORIES;
+    const customs =
+      targetBillType === '支出' ? userCustomExpenseCategories : userCustomIncomeCategories;
+
+    return (
+      <div className="chip-scroll-bar" style={{ marginBottom: 4, flexWrap: 'wrap' }}>
+        {presets.map((cat) => (
+          <button
+            key={`preset-${cat}`}
+            type="button"
+            className={`pill-chip ${selectedCat === cat ? 'active' : ''}`}
+            onClick={() => onSelectCat(cat)}
+          >
+            {cat}
+          </button>
+        ))}
+
+        {customs.map((cat) => (
+          <span
+            key={`custom-${cat}`}
+            className={`pill-chip ${selectedCat === cat ? 'active' : ''}`}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              paddingRight: 6,
+              cursor: 'pointer',
+            }}
+            onClick={() => onSelectCat(cat)}
+            title="你新增的个人专属账本分类（仅你自己可见）"
+          >
+            <span>{cat}</span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                removeCustomLedgerCategory(targetBillType, cat);
+              }}
+              title={`从快捷分类标签中移除「${cat}」（不影响历史账目）`}
+              aria-label={`移除快捷分类 ${cat}`}
+              style={{
+                border: 'none',
+                background: 'transparent',
+                color: 'inherit',
+                opacity: 0.6,
+                cursor: 'pointer',
+                padding: '0 1px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                lineHeight: 1,
+              }}
+            >
+              <X size={11} />
+            </button>
+          </span>
+        ))}
+
+        {targetBillType === '支出' && includeLockedRepayChip && (
+          <button
+            type="button"
+            className="pill-chip"
+            style={{
+              background: 'var(--color-repay-bg)',
+              color: 'var(--color-repay)',
+              borderColor: 'color-mix(in srgb, var(--color-repay) 30%, transparent)',
+              cursor: onJumpToWealth ? 'pointer' : 'not-allowed',
+            }}
+            title="只读自动同步类目：不可手动编辑，点击前往财富账户打卡还款自动生成"
+            onClick={() => {
+              notify(
+                `「${REPAYMENT_SYNC_CATEGORY}」为只读自动同步类目，不可手动录入，请在「财富账户」打卡还款自动生成`,
+                'info'
+              );
+              onJumpToWealth?.();
+            }}
+          >
+            <Lock size={11} /> {REPAYMENT_SYNC_CATEGORY} (自动同步)
+          </button>
+        )}
+      </div>
+    );
+  };
 
   const [tab, setTab] = useState<LifeFlowSubTab>(activeSubTab);
   useEffect(() => {
@@ -845,46 +993,15 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
             </div>
 
             <div className="form-field">
-              <label className="form-label">账本分类</label>
-              {billType === '支出' && (
-                <div className="chip-scroll-bar" style={{ marginBottom: 4 }}>
-                  {PRESET_EXPENSE_CATEGORIES.map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      className={`pill-chip ${valCategory === cat ? 'active' : ''}`}
-                      onClick={() => setValCategory(cat)}
-                    >
-                      {cat}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    className="pill-chip"
-                    style={{
-                      background: 'var(--color-repay-bg)',
-                      color: 'var(--color-repay)',
-                      borderColor: 'color-mix(in srgb, var(--color-repay) 30%, transparent)',
-                      cursor: onJumpToWealth ? 'pointer' : 'not-allowed',
-                    }}
-                    title="只读自动同步类目：不可手动编辑，点击前往财富账户打卡还款自动生成"
-                    onClick={() => {
-                      notify(
-                        `「${REPAYMENT_SYNC_CATEGORY}」为只读自动同步类目，不可手动录入，请在「财富账户」打卡还款自动生成`,
-                        'info'
-                      );
-                      onJumpToWealth?.();
-                    }}
-                  >
-                    <Lock size={11} /> {REPAYMENT_SYNC_CATEGORY} (自动同步)
-                  </button>
-                </div>
-              )}
+              <label className="form-label">
+                账本分类（输入新分类保存后将自动加入你的个人快捷标签，仅自己可见）
+              </label>
+              {renderLedgerCategoryChips(billType, valCategory, setValCategory, true)}
               <input
                 className="input-field"
                 value={valCategory}
                 onChange={(e) => setValCategory(e.target.value)}
-                placeholder={billType === '支出' ? '如：书籍学习、餐饮、通勤、房租' : '如：主业薪资、股息理财、稿费'}
+                placeholder={billType === '支出' ? '选择上方分类，或直接输入新分类（如：宠物开销）' : '选择上方分类，或直接输入新分类（如：年终奖金）'}
               />
               {billType === '支出' && (
                 <div
@@ -2135,28 +2252,15 @@ export const LifeFlowWorkbench: React.FC<Props> = ({
 
                 <div className="form-field">
                   <label className="form-label">账本分类</label>
-                  {editBillType === '支出' && (
-                    <div className="chip-scroll-bar" style={{ marginBottom: 4 }}>
-                      {PRESET_EXPENSE_CATEGORIES.map((cat) => (
-                        <button
-                          key={cat}
-                          type="button"
-                          className={`pill-chip ${editCategory === cat ? 'active' : ''}`}
-                          onClick={() => setEditCategory(cat)}
-                        >
-                          {cat}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  {renderLedgerCategoryChips(editBillType, editCategory, setEditCategory, false)}
                   <input
                     className="input-field"
                     value={editCategory}
                     onChange={(e) => setEditCategory(e.target.value)}
                     placeholder={
                       editBillType === '支出'
-                        ? '如：书籍学习、餐饮、通勤、房租'
-                        : '如：主业薪资、股息理财、稿费'
+                        ? '选择上方分类，或直接输入新分类（如：宠物开销）'
+                        : '选择上方分类，或直接输入新分类（如：年终奖金）'
                     }
                   />
                 </div>
