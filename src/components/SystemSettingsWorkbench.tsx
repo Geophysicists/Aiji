@@ -26,6 +26,7 @@ import { CURRENCIES, nextMonthlyDueISO } from '../utils/calculators';
 import { USER_GUIDE_CHAPTERS } from '../data/guideContent';
 import { resolveIconUrl } from '../data/iconCatalog';
 import { ImagePickerAndEditorModal } from './ImagePickerAndEditorModal';
+import { AiApiConfigModal } from './AiApiConfigModal';
 
 export type SystemSubTab =
   | 'reminders'
@@ -92,6 +93,7 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
   } = useWorkbench();
 
   const [tab, setTab] = useState<SystemSubTab>(initialTab);
+  const [showAiConfigModal, setShowAiConfigModal] = useState(false);
 
   // Category creation state
   const [newCatTitle, setNewCatTitle] = useState('');
@@ -346,23 +348,33 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
 
             <div
               style={{
-                padding: 12,
+                padding: 13,
                 borderRadius: 10,
                 border: '1px solid var(--border-subtle)',
+                background: 'var(--bg-subtle)',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 8,
               }}
             >
-              <div style={{ fontWeight: 600, fontSize: 13 }}>
-                可选：自定义 OpenAI 兼容大模型接口（仅保存在当前浏览器本地）
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>
+                  个人独立 AI 大模型接口（每位用户独立配置 · 加密入库）
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={() => setShowAiConfigModal(true)}
+                >
+                  <Sparkles size={13} /> 一键预设与连通测试
+                </button>
               </div>
-              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                不配置亦可直接使用内置离线量化复盘引擎；配置后「与 AI 对话复盘」将调用你的云端模型。
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.6 }}>
+                不配置时所有用户均可永久免费使用内置量化规则引擎兜底；建议配置你自己的独立 API Key（支持 DeepSeek、硅基流动、通义千问、OpenAI 等），随你的账号加密隔离保存，其他用户不可见。
               </div>
               <input
                 className="input-field"
-                placeholder="API Endpoint，如 https://api.openai.com/v1/chat/completions"
+                placeholder="API Endpoint，如 https://api.deepseek.com/v1/chat/completions"
                 value={settings.aiApiEndpoint}
                 onChange={(e) => updateSettings({ aiApiEndpoint: e.target.value })}
               />
@@ -370,7 +382,7 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
                 <input
                   className="input-field"
                   style={{ flex: '1 1 160px', minWidth: 0 }}
-                  placeholder="Model，如 gpt-4o-mini / deepseek-chat"
+                  placeholder="Model，如 deepseek-chat / Qwen/Qwen2.5-7B-Instruct"
                   value={settings.aiModelName}
                   onChange={(e) => updateSettings({ aiModelName: e.target.value })}
                 />
@@ -378,7 +390,7 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
                   type="password"
                   className="input-field"
                   style={{ flex: '1 1 160px', minWidth: 0 }}
-                  placeholder="API Key (本地存储)"
+                  placeholder="你的个人独立 API Key（加密保存）"
                   value={settings.aiApiKey}
                   onChange={(e) => updateSettings({ aiApiKey: e.target.value })}
                 />
@@ -1091,6 +1103,11 @@ export const SystemSettingsWorkbench: React.FC<Props> = ({ initialTab = 'prefere
           onClose={() => setShowCatIconPicker(false)}
         />
       )}
+
+      <AiApiConfigModal
+        open={showAiConfigModal}
+        onClose={() => setShowAiConfigModal(false)}
+      />
     </div>
   );
 };

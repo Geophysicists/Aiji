@@ -119,6 +119,9 @@ func (s *Server) routes() {
 	// Server-side Unified Due Reminders
 	s.mux.HandleFunc("GET /api/v1/reminders/due", s.handleDueReminders)
 
+	// Stateless Per-User AI Chat CORS Relay (never stores or shares API keys)
+	s.mux.HandleFunc("POST /api/v1/ai/chat", s.handleUserAIChatProxy)
+
 	// Embedded Frontend SPA fallback (including /admin)
 	s.mux.HandleFunc("/", s.handleSPA)
 }
@@ -210,7 +213,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":     "ok",
 		"app":        "Ai 记 (Aiji)",
-		"version":    "2.4.0",
+		"version":    "2.4.1",
 		"serverTime": time.Now().UnixMilli(),
 	})
 }

@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Search,
   Send,
+  Settings,
   ShieldAlert,
   Sparkles,
   TrendingUp,
@@ -30,6 +31,7 @@ import {
   isRepaymentValueRecord,
 } from '../utils/calculators';
 import { PrivacyEyeButton } from './PrivacyEyeButton';
+import { AiApiConfigModal, callUserAiCompletion } from './AiApiConfigModal';
 
 export type ReportSubTab = 'overview' | 'asset' | 'ledger' | 'ai_chat';
 
@@ -73,6 +75,7 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
   } = useWorkbench();
 
   const [tab, setTab] = useState<ReportSubTab>(initialTab);
+  const [showAiConfigModal, setShowAiConfigModal] = useState(false);
   const [selectedLabId, setSelectedLabId] = useState<string>('soul');
   const [ledgerDays, setLedgerDays] = useState<number>(30);
   const [ledgerRepayFilter, setLedgerRepayFilter] = useState<LedgerRepaymentFilter>('include_repay');
@@ -722,50 +725,53 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
     return lines.join('\n\n');
   };
 
+  const hasCustomAiApi = Boolean(settings.aiApiEndpoint?.trim() && settings.aiApiKey?.trim());
+
   const handleRunAiAnalysis = async (customPrompt?: string) => {
     if (selectedPayloads.length === 0) {
       notify('请先至少勾选 1 条要分析的记录', 'error');
       return;
     }
     const q = (customPrompt ?? chatQuestion).trim() || '请基于所选记录给出 3 条具体的复盘建议。';
+    const priorHistory = chatMessages.slice(-8).map((m) => ({
+      role: m.role,
+      content: m.text,
+    }));
     setChatMessages((prev) => [...prev, { role: 'user', text: q }]);
     setChatQuestion('');
     setChatLoading(true);
 
     try {
-      if (settings.aiApiEndpoint && settings.aiApiKey) {
+      if (hasCustomAiApi) {
         const systemPrompt =
-          '你是 Ai 记 (Aiji) 的个人资产与生活价值复盘顾问。不同币种不可直接相加；物品、订阅与价值账本可能重复记录同一笔花费，不可跨模块直接相加。请基于用户勾选的 JSON 数据给出温和、有数据依据的中文复盘建议。';
-        const resp = await fetch(settings.aiApiEndpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${settings.aiApiKey}`,
-          },
-          body: JSON.stringify({
-            model: settings.aiModelName || 'gpt-4o-mini',
-            messages: [
-              { role: 'system', content: systemPrompt },
-              {
-                role: 'user',
-                content: `【用户选择的数据 JSON】\n${JSON.stringify(
-                  selectedPayloads
-                )}\n\n【用户问题】\n${q}`,
-              },
-            ],
-          }),
+          '你是 Ai 记 (Aiji) 的个人资产与生活价值复盘顾问。不同币种不可直接相加；物品、订阅与价值账本可能重复记录同一笔花费，不可跨模块直接相加。请基于用户勾选的 JSON 数据给出温和、结构清晰、有具体数据依据的中文复盘建议。';
+        const reply = await callUserAiCompletion({
+          endpoint: settings.aiApiEndpoint,
+          apiKey: settings.aiApiKey,
+          model: settings.aiModelName || 'gpt-4o-mini',
+          messages: [
+            { role: 'system', content: systemPrompt },
+            ...priorHistory,
+            {
+              role: 'user',
+              content: `【用户选择的数据 JSON】\n${JSON.stringify(
+                selectedPayloads
+              )}\n\n【用户问题】\n${q}`,
+            },
+          ],
         });
-        const json = await resp.json();
-        const reply =
-          json?.choices?.[0]?.message?.content || generateLocalAiReview(q, selectedPayloads);
         setChatMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
       } else {
-        await new Promise((r) => setTimeout(r, 380));
+        await new Promise((r) => setTimeout(r, 320));
         const reply = generateLocalAiReview(q, selectedPayloads);
         setChatMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
       }
-    } catch {
-      const fallback = generateLocalAiReview(q, selectedPayloads);
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : '个人 AI 接口调用失败';
+      notify(`个人 AI 接口请求未通过（${errMsg}），已为你输出免费内置引擎兜底小结`, 'error');
+      const fallback =
+        `⚠️ **你的个人独立 AI 接口调用失败**（原因：${errMsg}）。请点击右上角「管理个人 AI API」核对接口地址、模型名称与 API Key 余额。\n\n---\n\n` +
+        generateLocalAiReview(q, selectedPayloads);
       setChatMessages((prev) => [...prev, { role: 'assistant', text: fallback }]);
     } finally {
       setChatLoading(false);
@@ -1650,21 +1656,81 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
           {/* Right: Multi-turn AI Review Conversation */}
           <div className="surface-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minHeight: 500 }}>
             <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                  marginBottom: 12,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <Bot size={18} />
                   <h3 style={{ margin: 0, fontSize: 16 }}>AI 复盘助手</h3>
+                  {hasCustomAiApi ? (
+                    <span className="badge badge-gui">
+                      个人独立模型：{settings.aiModelName || 'gpt-4o-mini'}
+                    </span>
+                  ) : (
+                    <span className="badge badge-xu">当前：免费内置量化引擎</span>
+                  )}
                 </div>
-                {chatMessages.length > 0 && (
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <button
                     type="button"
-                    className="btn btn-sm btn-ghost"
-                    onClick={() => setChatMessages([])}
+                    className={`btn btn-sm ${hasCustomAiApi ? '' : 'btn-primary'}`}
+                    onClick={() => setShowAiConfigModal(true)}
                   >
-                    <RefreshCw size={12} /> 开启新对话
+                    <Settings size={13} />{' '}
+                    {hasCustomAiApi ? '管理个人 AI API' : '配置我的独立 AI API'}
                   </button>
-                )}
+                  {chatMessages.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => setChatMessages([])}
+                    >
+                      <RefreshCw size={12} /> 开启新对话
+                    </button>
+                  )}
+                </div>
               </div>
+
+              {!hasCustomAiApi && (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    background: 'var(--accent-soft)',
+                    border: '1px solid var(--border-subtle)',
+                    fontSize: 12.5,
+                    lineHeight: 1.6,
+                    marginBottom: 12,
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ flex: '1 1 260px', color: 'var(--text-secondary)' }}>
+                    <strong style={{ color: 'var(--text-primary)' }}>
+                      建议配置你自己的独立大模型 API：
+                    </strong>
+                    当前默认启用免费的内置量化规则引擎（永久免费保留兜底）。每位用户可独立配置自己的个人 API Key（支持硅基流动免费模型、DeepSeek、通义千问、OpenAI 等，密钥随账号独立加密隔离保存），解锁真正的大模型多轮深度复盘！
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={() => setShowAiConfigModal(true)}
+                  >
+                    <Sparkles size={12} /> 一键配置个人 API
+                  </button>
+                </div>
+              )}
 
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
                 {[
@@ -1800,6 +1866,11 @@ export const ReportsAndAiWorkbench: React.FC<Props> = ({ initialTab = 'overview'
           </div>
         </div>
       )}
+
+      <AiApiConfigModal
+        open={showAiConfigModal}
+        onClose={() => setShowAiConfigModal(false)}
+      />
     </div>
   );
 };

@@ -351,6 +351,20 @@ export const aijiApi = {
       body: JSON.stringify({ dataUrl }),
     }),
 
+  aiChatProxy: (payload: {
+    endpoint: string;
+    apiKey: string;
+    model: string;
+    messages: Array<{ role: string; content: string }>;
+  }) =>
+    apiFetch<{
+      choices?: Array<{ message?: { content?: string } }>;
+      error?: { message?: string } | string;
+    }>('/api/v1/ai/chat', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   // Super Admin Console endpoints
   admin: {
     status: () =>
